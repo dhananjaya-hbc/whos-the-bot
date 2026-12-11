@@ -1,0 +1,19 @@
+# Secrets: never commit
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Generated game data and metrics output
+data/
+analysis/output/
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
