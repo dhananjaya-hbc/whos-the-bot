@@ -16,11 +16,32 @@ source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env        # then fill in SENTRY_DSN and GEMINI_API_KEY
 python scripts/hello.py     # smoke test: one Gemini call + one Sentry trace
+uvicorn app.main:app --reload   # then open http://localhost:8000
+pytest -q                   # run the tests
 ```
+
+### Testing alone
+
+A real game needs 5 humans. For testing with two browser tabs, set in `.env`:
+
+```
+MIN_HUMANS=2
+PHASE_TIME_SCALE=0.25   # phases run 4x faster
+```
+
+Open the second player in a **new** tab (not "Duplicate Tab", which copies the first tab's player). Every saved game records both settings, so test games can be filtered out of the results.
+
+Finished games are appended to `data/games.jsonl`.
 
 ## Architecture
 
-_TBD_
+The game rules are plain synchronous Python with no timers or networking (`app/game/engine.py`), so they're easy to test. A `Room` (`app/game/room.py`) wraps one game with asyncio phase timers, the players' WebSocket connections, and the bot. Humans and the bot act through the same `Room.act` path. The browser only ever receives `view_for(game, player)`, which hides the bot's identity and other players' votes until the game ends.
+
+```
+browser ──WebSocket──▶ app/main.py ──▶ Room.act ──▶ engine (rules)
+                                         ▲    │
+                        bot (dummy/AI) ──┘    └──▶ broadcast each player's view
+```
 
 | Folder | What lives there |
 |---|---|
