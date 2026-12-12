@@ -79,6 +79,7 @@ class Game:
 
     messages: list[ChatMessage] = field(default_factory=list)
     prompt_question: str = ""
+    asked_prompts: list[str] = field(default_factory=list)  # so no question repeats in a game
     minigame_questions: list[str] = field(default_factory=list)
     minigame_answers: dict[str, list[bool | None]] = field(default_factory=dict)
     votes: dict[str, str] = field(default_factory=dict)  # this round only: voter -> target
