@@ -1,0 +1,43 @@
+import json
+import random
+
+from app.game import engine
+from app.game.models import Phase
+from app.storage import save_game
+
+
+def finished_game_with_bot_caught():
+    rng = random.Random(3)
+    game = engine.create_game("ABCD", "v0", "dev", min_humans=3)
+    for _ in range(3):
+        engine.add_human(game)
+    bot = engine.start_game(game, now=100, rng=rng)
+    bot_msg = engine.post_message(game, bot.id, "lol same", now=101)
+    while game.phase != Phase.VOTE:
+        engine.advance(game, now=102, rng=rng)
+    humans = [p for p in game.alive_players if not p.is_bot]
+    for human in humans:
+        engine.cast_vote(game, human.id, bot.id)
+    engine.advance(game, now=103, rng=rng)  # -> RESULT
+    engine.advance(game, now=104, rng=rng)  # -> GAVE_AWAY
+    engine.submit_gave_away(game, humans[0].id, bot_msg.id)
+    engine.submit_gave_away(game, humans[1].id, None)
+    engine.advance(game, now=105, rng=rng)  # -> GAME_OVER
+    return game, bot, bot_msg
+
+
+def test_save_game_appends_one_json_line_per_game(tmp_path):
+    game, bot, bot_msg = finished_game_with_bot_caught()
+    path = save_game(game, tmp_path)
+    save_game(game, tmp_path)
+
+    lines = path.read_text().splitlines()
+    assert len(lines) == 2
+    record = json.loads(lines[0])
+    assert record["game_id"] == game.id
+    assert record["winner"] == "humans"
+    assert record["bot_caught"] is True and record["caught_round"] == 1
+    assert record["bot_player_id"] == bot.id
+    assert {"player_id": record["gave_away"][0]["player_id"], "message_id": bot_msg.id,
+            "message_text": "lol same"} in record["gave_away"]
+    assert any(label["message_id"] is None for label in record["gave_away"])
