@@ -62,12 +62,7 @@ def ask_gemini(client: genai.Client) -> str:
             json.dumps([{"role": "assistant", "parts": [{"type": "text", "content": response.text}]}]),
         )
 
-        # TODO(you): add a custom attribute "bot.version" to this span.
-        #   - Read the value from the BOT_VERSION environment variable (default "v0").
-        #   - Use span.set_attribute(key, value), the same as the lines above.
-        #   - Afterwards, find it in Sentry: open the trace, click the chat span,
-        #     and look in its attribute list.
-        # This is the same attribute you'll put on every bot span in Phase 3.
+        span.set_attribute("bot.version", os.environ.get("BOT_VERSION", "v0"))
 
         print(f"model:   {response.model_version}")
         print(f"tokens:  input={usage.prompt_token_count} output={output_tokens} "
