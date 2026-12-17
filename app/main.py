@@ -3,16 +3,20 @@
 Run:  uvicorn app.main:app --reload
 """
 
+import logging
 from pathlib import Path
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from app.bot.agent import agent_bot_factory
 from app.bot.dummy import dummy_bot_factory
+from app.bot.humanizer import HumanizerConfig
 from app.config import load_settings
 from app.game.engine import InvalidAction
 from app.game.room import RoomManager
+from app.llm.gemini import GeminiModel
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
@@ -20,10 +24,23 @@ STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 CLOSE_ROOM_NOT_FOUND = 4404
 CLOSE_CANNOT_JOIN = 4409
 
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+
 settings = load_settings()
-bot_delay = (3 * settings.phase_time_scale, 10 * settings.phase_time_scale)
+
+
+def make_bot_factory():
+    if settings.bot_kind == "dummy":
+        scale = settings.phase_time_scale
+        return dummy_bot_factory((3 * scale, 10 * scale))
+    if not settings.gemini_api_key:
+        raise RuntimeError("BOT_KIND=agent needs GEMINI_API_KEY in .env (or set BOT_KIND=dummy).")
+    model = GeminiModel(settings.gemini_api_key, settings.gemini_model)
+    return agent_bot_factory(model, HumanizerConfig().scaled(settings.phase_time_scale))
+
+
 rooms = RoomManager(
-    bot_factory=dummy_bot_factory(bot_delay),
+    bot_factory=make_bot_factory(),
     version=settings.bot_version,
     environment=settings.app_env,
     min_humans=settings.min_humans,
