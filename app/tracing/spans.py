@@ -38,13 +38,17 @@ def to_json(value: Any) -> str:
 
 
 @contextmanager
-def _span(name: str, attributes: dict, links: list[dict] | None = None) -> Iterator[Any]:
+def _span(name: str, attributes: dict, links: list[dict] | None = None, root: bool = False) -> Iterator[Any]:
     """A span that is marked `cancelled` rather than failed when a phase ends mid-turn.
 
     The room cancels the bot's task when the phase changes. That's normal game
     flow, not an error, so it shouldn't show up red in Sentry.
+
+    `root=True` starts a new segment even if another span is active (by default the
+    SDK makes the active span the parent, whatever new_trace() says).
     """
-    span = sentry_sdk.start_span(name=name, attributes=attributes, links=links)
+    kwargs = {"parent_span": None} if root else {}
+    span = sentry_sdk.start_span(name=name, attributes=attributes, links=links, **kwargs)
     span.__enter__()
     try:
         yield span
@@ -95,7 +99,7 @@ def agent_span(conversation_id: str, attributes: dict) -> Iterator[Any]:
             "gen_ai.operation.name": "invoke_agent",
             "gen_ai.agent.name": AGENT_NAME,
             **attributes,
-        }) as span:
+        }, root=True) as span:  # not a child of the websocket span the bot runs inside
             yield span
 
 
@@ -187,7 +191,7 @@ def emit_game_summary(game: Game, persona: str, turns: list["TurnRecord"]) -> No
     }
     with sentry_sdk.isolation_scope():
         sentry_sdk.new_trace()
-        with _span(f"game_summary {AGENT_NAME}", {"sentry.op": "bot.game_summary", **game_attributes}):
+        with _span(f"game_summary {AGENT_NAME}", {"sentry.op": "bot.game_summary", **game_attributes}, root=True):
             for turn in turns:
                 if not turn.message_id or not turn.result:
                     continue

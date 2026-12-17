@@ -121,6 +121,23 @@ def test_every_turn_gets_its_own_trace(captured):
     assert len({a["trace_id"] for a in agents}) == 2
 
 
+def test_turn_is_a_new_trace_even_inside_a_websocket_span(captured):
+    # In the server, the bot runs inside the long-lived websocket span that the FastAPI
+    # integration opens. A turn must still start its own trace, not become its child.
+    game, room, bot, model = setup(replies=[reply("hi")])
+
+    async def inside_websocket():
+        with sentry_sdk.start_span(name="/ws/{code}", attributes={"sentry.op": "websocket.server"}):
+            await bot.play_phase(room)
+
+    asyncio.run(inside_websocket())
+    spans = collected(captured)
+    [agent] = by_op(spans, "gen_ai.invoke_agent")
+    [websocket] = by_op(spans, "websocket.server")
+    assert agent["is_segment"]
+    assert agent["trace_id"] != websocket["trace_id"]
+
+
 def test_game_summary_labels_the_message_that_gave_the_bot_away(captured):
     game, room, bot, model = setup(replies=[reply("galle obviously"), reply("lol same")])
     asyncio.run(bot.play_phase(room))
