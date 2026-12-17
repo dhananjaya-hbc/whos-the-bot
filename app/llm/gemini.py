@@ -5,7 +5,7 @@ from google.genai import types
 
 from app.llm.base import ModelResponse, ToolCall, ToolSpec, Usage
 
-DEFAULT_MODEL = "gemini-4-hydrogen"
+DEFAULT_MODEL = "gemini-3.8-flash"
 DEFAULT_TIMEOUT_SECONDS = 30
 
 
