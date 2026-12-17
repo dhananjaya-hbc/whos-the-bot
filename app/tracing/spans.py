@@ -146,12 +146,10 @@ def tool_span(call: ToolCall, spec: ToolSpec | None, context: dict) -> Iterator[
     if call.id:
         attributes["gen_ai.tool.call.id"] = call.id
 
-    # TODO(you): add the custom game/bot attributes to the tool span, so a tool call can be
-    # filtered by game, round, phase and bot version in Sentry, the same as the agent span.
-    #   `context` is a dict like {"game.id": "a1b2c3d4", "game.round": 2, "game.phase": "vote",
-    #                            "bot.version": "v1", "bot.persona": "galle_student", ...}
-    #   Copy these four keys into `attributes`: game.id, game.round, game.phase, bot.version.
-    #   Hint: a loop over a tuple of key names, or attributes.update({...}).
+    # Same game/bot attributes as the agent span, so tool calls can be filtered alike.
+    for key in ("game.id", "game.round", "game.phase", "bot.version"):
+        if key in context:
+            attributes[key] = context[key]
 
     with _span(f"execute_tool {call.name}", attributes) as span:
         yield span

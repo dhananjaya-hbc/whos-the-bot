@@ -154,7 +154,6 @@ def test_game_summary_labels_the_message_that_gave_the_bot_away(captured):
     assert (link["trace_id"], link["span_id"]) == (first.trace_id, first.span_id)
 
 
-@pytest.mark.skip(reason="TODO(you): add game attributes in tool_span, then delete this line")
 def test_tool_span_carries_the_game_attributes(captured):
     game, room, bot, model = setup(replies=[reply("", call("get_suspicion")), reply("hmm")])
     asyncio.run(bot.play_phase(room))
