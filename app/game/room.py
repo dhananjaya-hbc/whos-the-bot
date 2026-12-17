@@ -145,6 +145,12 @@ class Room:
 
     async def _finish(self) -> None:
         save_game(self.game, self.data_dir, self.phase_time_scale)
+        on_game_over = getattr(self.bot, "on_game_over", None)
+        if on_game_over:
+            try:
+                on_game_over(self)  # e.g. the agent sends its end-of-game label spans
+            except Exception:
+                log.exception("bot on_game_over failed")
         self.finished.set()
         if self.on_finished:
             result = self.on_finished(self)
