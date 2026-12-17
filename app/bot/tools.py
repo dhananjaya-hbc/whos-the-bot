@@ -65,19 +65,19 @@ def get_suspicion(game: Game, bot_id: str) -> dict:
     - votes_against_you: votes aimed at the bot in all past rounds.
     - recent_mentions: the last 3 of those messages (who said it, and what).
     """
-    # TODO(you): write this. Suggested steps:
-    #
-    # 1. Get the bot's nickname:      nickname = game.players[bot_id].nickname
-    #
-    # 2. Find the mentions: loop over game.messages and keep messages where
-    #       m.player_id != bot_id  and  mentions_player(m.text, nickname)
-    #
-    # 3. Count past votes: each item in game.eliminations has .votes, a dict of
-    #    voter id -> target id. Count how many targets equal bot_id, across all of them.
-    #
-    # 4. Build and return the dict. For "from", turn the player id into a nickname:
-    #       game.players[m.player_id].nickname
-    raise NotImplementedError
+    nickname = game.players[bot_id].nickname
+    mentions = [m for m in game.messages
+                if m.player_id != bot_id and mentions_player(m.text, nickname)]
+    votes_against = sum(
+        1 for elimination in game.eliminations
+        for target in elimination.votes.values() if target == bot_id
+    )
+    return {
+        "times_mentioned": len(mentions),
+        "votes_against_you": votes_against,
+        "recent_mentions": [{"from": game.players[m.player_id].nickname, "text": m.text}
+                            for m in mentions[-3:]],
+    }
 
 
 # ---------------------------------------------------------------- the toolbox
