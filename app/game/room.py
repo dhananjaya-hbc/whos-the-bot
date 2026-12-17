@@ -69,20 +69,24 @@ class Room:
 
     # ------------------------------------------------------------ actions
 
-    async def act(self, player_id: str, message: dict) -> None:
-        """Apply one action from a player (human or bot), then update everyone."""
+    async def act(self, player_id: str, message: dict) -> str | None:
+        """Apply one action from a player (human or bot), then update everyone.
+
+        Returns the error message if the action was refused, otherwise None.
+        """
         try:
             self._apply(player_id, message)
         except InvalidAction as error:
             await self._send(player_id, {"type": "error", "message": str(error)})
-            return
+            return str(error)
         except (KeyError, TypeError, ValueError):
             await self._send(player_id, {"type": "error", "message": "Malformed message."})
-            return
+            return "Malformed message."
 
         if engine.everyone_done(self.game):
             self._advance()  # no need to wait out the timer
         await self.broadcast()
+        return None
 
     def _apply(self, player_id: str, message: dict) -> None:
         now = time.time()
