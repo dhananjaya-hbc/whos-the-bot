@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from dotenv import load_dotenv
 
 from app.game.models import HUMAN_SEATS
+from app.llm.gemini import DEFAULT_MODEL
 
 
 @dataclass(frozen=True)
@@ -17,6 +18,9 @@ class Settings:
     # when testing by hand. Saved with each game so fast games can be filtered out.
     phase_time_scale: float
     data_dir: str
+    bot_kind: str  # "agent" (Gemini) or "dummy" (fixed lines, no API calls)
+    gemini_api_key: str
+    gemini_model: str
 
 
 def load_settings() -> Settings:
@@ -27,4 +31,7 @@ def load_settings() -> Settings:
         min_humans=int(os.environ.get("MIN_HUMANS", HUMAN_SEATS)),
         phase_time_scale=float(os.environ.get("PHASE_TIME_SCALE", 1.0)),
         data_dir=os.environ.get("DATA_DIR", "data"),
+        bot_kind=os.environ.get("BOT_KIND", "agent"),
+        gemini_api_key=os.environ.get("GEMINI_API_KEY", ""),
+        gemini_model=os.environ.get("GEMINI_MODEL", DEFAULT_MODEL),
     )
