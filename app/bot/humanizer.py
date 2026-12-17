@@ -42,8 +42,8 @@ def style(text: str, lowercase: bool, max_length: int = 200) -> str:
     text = text.replace("—", ", ").replace("–", "-")  # dashes in chat are an AI tell
     text = " ".join(text.split())  # collapse newlines and double spaces
     text = text.replace(" ,", ",").strip().strip('"').strip()
-    if lowercase:
+    if lowercase:  # casual texters: lowercase and no final full stop
         text = text.lower()
-    if text.endswith(".") and not text.endswith(".."):
-        text = text[:-1]
+        if text.endswith(".") and not text.endswith(".."):
+            text = text[:-1]
     return text[:max_length]

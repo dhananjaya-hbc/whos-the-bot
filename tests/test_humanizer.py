@@ -7,8 +7,8 @@ def test_style_lowercases_and_drops_final_full_stop():
     assert style("Pilawoos, obviously.", lowercase=True) == "pilawoos, obviously"
 
 
-def test_style_keeps_case_when_persona_does_not_lowercase():
-    assert style("OMG no way.", lowercase=False) == "OMG no way"
+def test_style_keeps_case_and_full_stop_when_persona_does_not_lowercase():
+    assert style("Ok ok.", lowercase=False) == "Ok ok."
 
 
 def test_style_removes_dashes_and_newlines():
