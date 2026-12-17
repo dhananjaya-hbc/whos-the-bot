@@ -130,7 +130,7 @@ def test_bot_votes_through_the_cast_vote_tool():
     model.replies = [reply("", call("cast_vote", nickname=target.nickname.upper())), reply("")]
     asyncio.run(bot.play_phase(room))
     assert game.votes[bot.player_id] == target.id
-    assert bot.turns[0].tool_calls == ["cast_vote"]
+    assert bot.turns[0].result.tool_calls == ["cast_vote"]
 
 
 def test_bot_falls_back_to_a_random_vote_if_the_model_does_not_vote():
