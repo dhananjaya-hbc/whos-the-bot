@@ -17,6 +17,7 @@ from app.config import load_settings
 from app.game.engine import InvalidAction
 from app.game.room import RoomManager
 from app.llm.gemini import GeminiModel
+from app.tracing.setup import init_sentry
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
@@ -27,6 +28,7 @@ CLOSE_CANNOT_JOIN = 4409
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
 settings = load_settings()
+init_sentry(settings.sentry_dsn, settings.app_env, settings.bot_version)
 
 
 def make_bot_factory():

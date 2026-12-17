@@ -21,6 +21,7 @@ class Settings:
     bot_kind: str  # "agent" (Gemini) or "dummy" (fixed lines, no API calls)
     gemini_api_key: str
     gemini_model: str
+    sentry_dsn: str
 
 
 def load_settings() -> Settings:
@@ -34,4 +35,5 @@ def load_settings() -> Settings:
         bot_kind=os.environ.get("BOT_KIND", "agent"),
         gemini_api_key=os.environ.get("GEMINI_API_KEY", ""),
         gemini_model=os.environ.get("GEMINI_MODEL", DEFAULT_MODEL),
+        sentry_dsn=os.environ.get("SENTRY_DSN", ""),
     )
