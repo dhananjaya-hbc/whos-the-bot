@@ -82,6 +82,7 @@ class Game:
     asked_prompts: list[str] = field(default_factory=list)  # so no question repeats in a game
     minigame_questions: list[str] = field(default_factory=list)
     minigame_answers: dict[str, list[bool | None]] = field(default_factory=dict)
+    minigame_history: list[dict] = field(default_factory=list)  # every round's questions and answers, kept for analysis
     votes: dict[str, str] = field(default_factory=dict)  # this round only: voter -> target
 
     eliminations: list[Elimination] = field(default_factory=list)

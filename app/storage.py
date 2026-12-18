@@ -33,6 +33,8 @@ def game_record(game: Game, phase_time_scale: float = 1.0) -> dict:
             {"id": p.id, "nickname": p.nickname, "is_bot": p.is_bot, "eliminated_round": p.eliminated_round}
             for p in (game.players[pid] for pid in game.seat_order)
         ],
+        "prompts": game.asked_prompts,
+        "minigames": game.minigame_history,
         "eliminations": [
             {"round": e.round, "player_id": e.player_id, "was_bot": e.was_bot, "votes": e.votes}
             for e in game.eliminations

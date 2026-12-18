@@ -41,3 +41,26 @@ def test_save_game_appends_one_json_line_per_game(tmp_path):
     assert {"player_id": record["gave_away"][0]["player_id"], "message_id": bot_msg.id,
             "message_text": "lol same"} in record["gave_away"]
     assert any(label["message_id"] is None for label in record["gave_away"])
+
+
+def test_record_keeps_every_rounds_prompt_and_minigame_answers(tmp_path):
+    rng = random.Random(5)
+    game = engine.create_game("ABCD", "v0", "dev", min_humans=3)
+    for _ in range(4):
+        engine.add_human(game)
+    engine.start_game(game, now=100, rng=rng)
+    for round_number in (1, 2):
+        engine.advance(game, now=101, rng=rng)  # PROMPT -> MINIGAME
+        player = game.alive_players[0]
+        engine.answer_minigame(game, player.id, 0, round_number == 1)
+        engine.advance(game, now=102, rng=rng)  # MINIGAME -> DISCUSSION
+        while game.phase != Phase.PROMPT:  # nobody votes: tie, next round
+            engine.advance(game, now=103, rng=rng)
+
+    record = json.loads(save_game(game, tmp_path).read_text())
+    rounds = record["minigames"]
+    assert [r["round"] for r in rounds] == [1, 2]
+    assert rounds[0]["answers"][player.id][0] is True
+    assert rounds[1]["answers"][player.id][0] is False
+    assert len(rounds[0]["questions"]) == len(rounds[0]["answers"][player.id])
+    assert record["prompts"] == game.asked_prompts and len(record["prompts"]) == 3

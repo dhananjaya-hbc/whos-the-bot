@@ -147,6 +147,12 @@ def advance(game: Game, now: float, rng: random.Random) -> None:
             game.minigame_questions = rng.sample(MINIGAME_QUESTIONS, MINIGAME_QUESTION_COUNT)
             game.minigame_answers = {p.id: [None] * MINIGAME_QUESTION_COUNT for p in game.alive_players}
         case Phase.MINIGAME:
+            # The answers are cleared next round, so keep a copy for the game record.
+            game.minigame_history.append({
+                "round": game.round,
+                "questions": list(game.minigame_questions),
+                "answers": {pid: list(answers) for pid, answers in game.minigame_answers.items()},
+            })
             _enter(game, Phase.DISCUSSION, now)
         case Phase.DISCUSSION:
             game.votes = {}
