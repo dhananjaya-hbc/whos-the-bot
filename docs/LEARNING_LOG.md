@@ -110,3 +110,19 @@ One section per phase: concepts learned, mistakes made, what fixed them, and obs
 - Test games at `PHASE_TIME_SCALE=0.25`: most bot turns were cut off when the phase ended (prompt 14 s, discussion 11 s) because Gemini was slow or overloaded. The bot sent **no messages and no vote**. If this happens in real games, a bot that never votes is a giveaway. Candidate for v2, if live traces show it.
 - One minigame turn completed: 9.6 s, 1 step, 1,038 tokens. One discussion turn failed with 503 after 2.3 s.
 - With `MIN_HUMANS=2` a game always ends in round 1, because "2 humans left" is true from the start. Use 3 tabs and `MIN_HUMANS=3`.
+
+### First real game with the bot talking (18 Dec 2026)
+Played in the browser, still at `PHASE_TIME_SCALE=0.25` and `MIN_HUMANS=2`, with 4 humans.
+- **Humans won**: the bot (Kandy teacher persona) was caught in round 2 by a single vote.
+- **The bot's first real message:** "History. Never could remember all those dates." It called `recall_persona_facts` first; typing delay 2.3 s.
+- Sentry showed the whole chain: 10 turns, each its own trace, plus the game summary and a turn label linking that message back to its turn.
+- Only 3 of 10 turns finished. The other 7 were cut off by the short phases, but **they still used up Gemini requests**.
+- **Cost: $0.0058 for the game** (Sentry's price for the 3 finished turns).
+- Nobody answered "Which message gave it away?": the phase lasts only 7.5 s at 0.25 speed.
+- The page sometimes loads without styling: Tailwind comes from a CDN and Safari didn't load it.
+
+### Free-tier limit
+- A discussion turn failed with a 429, which became Issue WHOS-THE-BOT-3: **`gemini-3.8-flash` free tier = 20 requests per day**, reset at midnight Pacific (1:30 PM in Sri Lanka). One short game used about 15 requests.
+- Decision: stay on the free tier (no billing). Real-Gemini requests are now the scarce resource. Real games are played at full speed so no request is wasted on a turn that gets cut off. Tests use the fake model or the dummy bot.
+- **Lesson:** Sentry found the quota problem. The terminal only showed a warning, and Issues gave the exact quota name and limit.
+- Fix: the game record now keeps every round's prompt and minigame answers (they were cleared each round and never saved).
