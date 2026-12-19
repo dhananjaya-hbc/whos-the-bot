@@ -122,10 +122,12 @@ Each `bot.turn_label` carries `bot.gave_away` and a copy of its turn's numbers. 
 | `game.winner` | both | `humans` or `bot` |
 | `game.rounds` | both | Rounds played |
 | `game.bot_caught` / `game.caught_round` | both | Whether and when the bot was voted out |
-| `game.gave_away_answers` / `game.gave_away_guesses` | both | Answers to "Which message gave it away?" / how many said "just a guess" |
+| `game.real_humans` / `game.sim_players` | both | Real people and scripted players in the game (a `solo` game is 1 + 4) |
+| `game.gave_away_answers` / `game.gave_away_guesses` | both | Real people's answers to "Which message gave it away?" / how many said "just a guess" |
 | `bot.message_id` | label | The bot message this label is about |
-| `bot.gave_away` | label | **True if at least one human picked this message** |
-| `bot.gave_away_votes` | label | How many humans picked it |
+| `bot.gave_away` | label | **True if at least one real person picked this message** (scripted players never count) |
+| `bot.gave_away_votes` | label | How many real people picked it |
+| `bot.gave_away_sim_votes` | label | How many scripted players picked it (kept apart, not a human label) |
 | `game.round`, `game.phase`, `bot.trigger`, `bot.suspicion` | label | Copied from the turn |
 | `bot.loop_time_ms`, `bot.typing_delay_ms` | label | Copied from the turn |
 | `bot.reply_time_ms` | label | `loop_time_ms + typing_delay_ms`: how long players waited |
