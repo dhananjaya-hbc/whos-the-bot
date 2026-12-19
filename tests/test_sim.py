@@ -81,3 +81,17 @@ def test_sim_players_are_marked_but_browsers_cannot_see_it():
     assert not room.game.players[real_person].is_sim
     view = engine.view_for(room.game, real_person)
     assert all("is_sim" not in p for p in view["players"])
+
+
+def test_bench_runner_plays_and_saves_games(tmp_path):
+    from sim.run import make_manager, run_bench, summarize
+
+    manager = make_manager("dummy", 0.01, str(tmp_path), "v1")
+    results = asyncio.run(run_bench(manager, games=2, timeout=30))
+
+    assert len(results) == 2
+    assert all(r.winner in ("humans", "bot") and r.rounds >= 1 for r in results)
+    records = [json.loads(line) for line in (tmp_path / "games.jsonl").read_text().splitlines()]
+    assert [r["environment"] for r in records] == ["bench", "bench"]
+    assert records[0]["real_humans"] == 0 and records[0]["sim_players"] == 5
+    assert "games played:   2" in summarize(results)
