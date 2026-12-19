@@ -4,8 +4,8 @@ One *turn* = one pass of the agent loop:
     build the prompt -> model call -> (tool calls -> model call)* -> final text
 Each turn is traced as one invoke_agent span (see app/tracing/spans.py and docs/SPAN_MAP.md).
 
-v1 is deliberately simple. It answers every prompt, speaks in discussion when
-mentioned (or once if nobody mentions it), votes through the cast_vote tool, and
+v1 is deliberately simple. It answers every prompt, speaks once in discussion (as soon
+as it's mentioned, or after a quiet while), votes through the cast_vote tool, and
 sends the recent chat in every prompt. Improvements come from what the traces show.
 """
 
@@ -36,6 +36,11 @@ log = logging.getLogger(__name__)
 
 SKIP = "(skip)"
 CHAT_HISTORY_IN_PROMPT = 30
+# Gemini's free tier allows 5 requests a minute and 20 a day, so a turn makes at most 2 model
+# calls (one round of tool calls, then the answer) and the bot speaks once per discussion.
+MAX_STEPS = 2
+DISCUSSION_MAX_TURNS = 1
+FINAL_STEP_TOOLS = {"cast_vote"}  # tools that finish a turn, so they stay on offer at the last step
 
 SYSTEM_PROMPT = """\
 You are playing "Who's the Bot?", a party game in an anonymous group chat with 5 other players.
@@ -119,9 +124,11 @@ async def run_agent_loop(model: ChatModel, system: str, user_text: str, tools: B
     specs = tools.specs() if tools else []
     specs_by_name = {s.name: s for s in specs}
     try:
-        for _ in range(max_steps):
-            with spans.chat_span(model, system, traced, specs) as chat:
-                response = await model.generate(system, history, specs)
+        for step in range(max_steps):
+            last = step == max_steps - 1
+            offered = [s for s in specs if s.name in FINAL_STEP_TOOLS] if last else specs
+            with spans.chat_span(model, system, traced, offered) as chat:
+                response = await model.generate(system, history, offered)
                 spans.record_response(chat, response)
             result.steps += 1
             result.usage = result.usage + response.usage
@@ -155,7 +162,8 @@ async def run_agent_loop(model: ChatModel, system: str, user_text: str, tools: B
 
 class AgentBot:
     def __init__(self, player_id: str, rng: random.Random, model: ChatModel, persona: Persona,
-                 humanizer: HumanizerConfig, max_steps: int = 4, discussion_max_turns: int = 3):
+                 humanizer: HumanizerConfig, max_steps: int = MAX_STEPS,
+                 discussion_max_turns: int = DISCUSSION_MAX_TURNS):
         self.player_id = player_id
         self.rng = rng
         self.model = model
@@ -184,7 +192,7 @@ class AgentBot:
         spans.emit_game_summary(room.game, self.persona.key, self.turns)
 
     async def _discuss(self, room: Room) -> None:
-        """Speak when mentioned; otherwise speak once after a quiet while."""
+        """Speak when mentioned or after a quiet while, up to `discussion_max_turns` times."""
         game = room.game
         nickname = game.players[self.player_id].nickname
         seen = len(game.messages)

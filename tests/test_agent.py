@@ -149,3 +149,22 @@ def test_minigame_falls_back_to_guessing_on_a_bad_reply():
     game, room, bot, model = setup(phase=Phase.MINIGAME, replies=[reply("yes to most of them")])
     asyncio.run(bot.play_phase(room))
     assert None not in game.minigame_answers[bot.player_id]
+
+
+# ---------------------------------------------------------------- request budget (free tier: 5 a minute, 20 a day)
+
+def test_a_turn_makes_at_most_two_model_calls():
+    game, room, bot, model = setup(replies=[reply("", call("recall_persona_facts")),
+                                            reply("", call("get_game_state")), reply("never sent")])
+    asyncio.run(bot.play_phase(room))
+    assert len(model.calls) == 2
+
+
+def test_last_step_only_offers_the_tools_that_finish_a_turn():
+    game, room, bot, model = setup(replies=[reply("", call("recall_persona_facts")), reply("galle")])
+    asyncio.run(run_agent_loop(model, "sys", "hi", BotTools(room, bot.player_id), max_steps=2))
+    assert model.calls[1]["tools"] == []  # must answer now, no more lookups
+
+    game, room, bot, model = setup(Phase.VOTE, replies=[reply("", call("get_suspicion")), reply("")])
+    asyncio.run(run_agent_loop(model, "sys", "hi", BotTools(room, bot.player_id), max_steps=2))
+    assert model.calls[1]["tools"] == ["cast_vote"]  # can still vote on the last step
