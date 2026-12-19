@@ -177,7 +177,10 @@ def emit_game_summary(game: Game, persona: str, turns: list["TurnRecord"]) -> No
     Explore, group bot.turn_label spans by bot.gave_away to compare the two kinds of turn.
     """
     caught = next((e for e in game.eliminations if e.was_bot), None)
-    picks = Counter(message_id for message_id in game.gave_away.values() if message_id)
+    # Only real people's picks are human labels; scripted players' picks are counted apart.
+    real_answers = {pid: mid for pid, mid in game.gave_away.items() if not game.players[pid].is_sim}
+    picks = Counter(mid for mid in real_answers.values() if mid)
+    sim_picks = Counter(mid for pid, mid in game.gave_away.items() if mid and game.players[pid].is_sim)
     game_attributes = {
         "game.id": game.id,
         "bot.version": game.version,
@@ -186,8 +189,10 @@ def emit_game_summary(game: Game, persona: str, turns: list["TurnRecord"]) -> No
         "game.rounds": game.round,
         "game.bot_caught": caught is not None,
         "game.caught_round": caught.round if caught else 0,
-        "game.gave_away_answers": len(game.gave_away),
-        "game.gave_away_guesses": sum(1 for m in game.gave_away.values() if m is None),
+        "game.real_humans": sum(1 for p in game.players.values() if not p.is_bot and not p.is_sim),
+        "game.sim_players": sum(1 for p in game.players.values() if p.is_sim),
+        "game.gave_away_answers": len(real_answers),
+        "game.gave_away_guesses": sum(1 for m in real_answers.values() if m is None),
     }
     with sentry_sdk.isolation_scope():
         sentry_sdk.new_trace()
@@ -202,6 +207,7 @@ def emit_game_summary(game: Game, persona: str, turns: list["TurnRecord"]) -> No
                     "bot.message_id": turn.message_id,
                     "bot.gave_away": picks[turn.message_id] > 0,
                     "bot.gave_away_votes": picks[turn.message_id],
+                    "bot.gave_away_sim_votes": sim_picks[turn.message_id],
                     "game.round": turn.round,
                     "game.phase": turn.phase,
                     "bot.trigger": turn.trigger,
