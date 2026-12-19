@@ -64,3 +64,15 @@ class ChatModel(Protocol):
     def user_message(self, text: str) -> Any: ...
 
     def tool_results_message(self, results: list[tuple[ToolCall, dict]]) -> Any: ...
+
+
+class ModelOverloaded(Exception):
+    """The provider is busy or timed out (Gemini 503/504). Trying again later may work."""
+
+
+class QuotaExceeded(Exception):
+    """A rate limit was hit (Gemini 429). `daily` means nothing will work until the reset."""
+
+    def __init__(self, message: str, daily: bool):
+        super().__init__(message)
+        self.daily = daily
