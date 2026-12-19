@@ -28,7 +28,7 @@ from app.bot.safety import check_message
 from app.bot.tools import BotTools, get_suspicion, mentions_player
 from app.game.models import MAX_ROUNDS, Phase
 from app.game.room import Room
-from app.llm.base import ChatModel, Usage
+from app.llm.base import ChatModel, ModelOverloaded, QuotaExceeded, Usage
 from app.tracing import spans
 from app.tracing.spans import to_json
 
@@ -41,6 +41,10 @@ CHAT_HISTORY_IN_PROMPT = 30
 MAX_STEPS = 2
 DISCUSSION_MAX_TURNS = 1
 FINAL_STEP_TOOLS = {"cast_vote"}  # tools that finish a turn, so they stay on offer at the last step
+# When Gemini is overloaded (503/504), wait and try once more, but only if the phase has time
+# left for another call (they took 10-33 s in real games). Quota errors are never retried.
+RETRY_WAIT_S = 3.0
+RETRY_MIN_TIME_LEFT_S = 10.0
 
 SYSTEM_PROMPT = """\
 You are playing "Who's the Bot?", a party game in an anonymous group chat with 5 other players.
@@ -88,8 +92,9 @@ Reply with only a JSON list of {count} true/false values, e.g. [true, false, tru
 class TurnResult:
     """What one pass of the agent loop produced."""
     text: str | None
-    stop_reason: str  # "text", "max_steps" or "error"
+    stop_reason: str  # "text", "max_steps", "error" or "quota" (today's quota is used up)
     steps: int = 0
+    retries: int = 0
     tool_calls: list[str] = field(default_factory=list)
     usage: Usage = field(default_factory=Usage)
     duration_s: float = 0.0  # model calls + tool calls, not the humanizer's delays
@@ -111,7 +116,8 @@ class TurnRecord:
 
 
 async def run_agent_loop(model: ChatModel, system: str, user_text: str, tools: BotTools | None,
-                         max_steps: int, context: dict | None = None) -> TurnResult:
+                         max_steps: int, context: dict | None = None,
+                         deadline: float | None = None) -> TurnResult:
     """Think -> call tools -> respond, at most `max_steps` model calls.
 
     Each model call gets a chat span and each tool call an execute_tool span. The
@@ -127,9 +133,7 @@ async def run_agent_loop(model: ChatModel, system: str, user_text: str, tools: B
         for step in range(max_steps):
             last = step == max_steps - 1
             offered = [s for s in specs if s.name in FINAL_STEP_TOOLS] if last else specs
-            with spans.chat_span(model, system, traced, offered) as chat:
-                response = await model.generate(system, history, offered)
-                spans.record_response(chat, response)
+            response = await _generate(model, system, history, traced, offered, deadline, result)
             result.steps += 1
             result.usage = result.usage + response.usage
             history.append(response.message)
@@ -152,12 +156,33 @@ async def run_agent_loop(model: ChatModel, system: str, user_text: str, tools: B
             traced.append(spans.tool_results_message(outputs))
     except asyncio.CancelledError:
         raise  # the phase ended; let the room cancel us
-    except Exception as error:  # model timeout, overload, bad response...
-        result.stop_reason, result.error = "error", f"{type(error).__name__}: {error}"
+    except Exception as error:  # model timeout, overload, quota, bad response...
+        daily_quota = isinstance(error, QuotaExceeded) and error.daily
+        result.stop_reason = "quota" if daily_quota else "error"
+        result.error = f"{type(error).__name__}: {error}"
         log.warning("bot turn failed: %s", result.error)
         sentry_sdk.capture_exception(error)  # also shows up under Issues
     result.duration_s = time.perf_counter() - started
     return result
+
+
+async def _generate(model: ChatModel, system: str, history: list, traced: list, offered: list,
+                    deadline: float | None, result: TurnResult):
+    """One model call in its own chat span, retried once if the model is overloaded and
+    `deadline` (when the phase ends) leaves time. A retry shows up as a second chat span."""
+    while True:
+        try:
+            with spans.chat_span(model, system, traced, offered) as chat:
+                response = await model.generate(system, history, offered)
+                spans.record_response(chat, response)
+            return response
+        except ModelOverloaded:
+            time_left = deadline - time.time() if deadline else 0
+            if result.retries >= 1 or time_left < RETRY_WAIT_S + RETRY_MIN_TIME_LEFT_S:
+                raise
+            result.retries += 1
+            log.info("model overloaded, retrying in %.0f s", RETRY_WAIT_S)
+            await asyncio.sleep(RETRY_WAIT_S)
 
 
 class AgentBot:
@@ -172,6 +197,7 @@ class AgentBot:
         self.max_steps = max_steps
         self.discussion_max_turns = discussion_max_turns
         self.turns: list[TurnRecord] = []
+        self.out_of_quota = False  # set by the first daily-quota error; no more calls this game
 
     # ------------------------------------------------------------ per phase
 
@@ -240,14 +266,14 @@ class AgentBot:
         questions = room.game.minigame_questions
         prompt = MINIGAME_INSTRUCTION.format(
             questions="\n".join(f"{i + 1}. {q}" for i, q in enumerate(questions)), count=len(questions))
-        record.result = await run_agent_loop(self.model, self._system(room), prompt, None, max_steps=1)
+        record.result = await self._loop(room, prompt, None, max_steps=1)
         try:
             parsed = json.loads(re.sub(r"^```(?:json)?|```$", "", (record.result.text or "").strip()).strip())
             if isinstance(parsed, list) and len(parsed) == len(questions):
                 return [bool(a) for a in parsed]
         except json.JSONDecodeError:
             pass
-        if record.result.stop_reason != "error":
+        if record.result.stop_reason not in ("error", "quota"):
             log.warning("minigame answer had the wrong shape: %r", record.result.text)
         return [self.rng.random() < 0.5 for _ in questions]  # fallback: guess
 
@@ -283,9 +309,19 @@ class AgentBot:
             span.set_attribute("gen_ai.output.messages", to_json([spans.text_message("assistant", text)]))
 
     async def _run_loop(self, room: Room, context: dict) -> TurnResult:
-        tools = BotTools(room, self.player_id)
-        return await run_agent_loop(self.model, self._system(room), self._situation(room), tools,
-                                    self.max_steps, context)
+        return await self._loop(room, self._situation(room), BotTools(room, self.player_id),
+                                self.max_steps, context)
+
+    async def _loop(self, room: Room, user_text: str, tools: BotTools | None, max_steps: int,
+                    context: dict | None = None) -> TurnResult:
+        if self.out_of_quota:
+            return TurnResult(text=None, stop_reason="quota")  # don't spend calls that will fail
+        result = await run_agent_loop(self.model, self._system(room), user_text, tools, max_steps,
+                                      context, deadline=room.game.phase_ends_at)
+        if result.stop_reason == "quota":
+            self.out_of_quota = True
+            log.warning("daily model quota used up: the bot uses fallbacks for the rest of the game")
+        return result
 
     @contextmanager
     def _turn(self, room: Room, trigger: str) -> Iterator[tuple[Any, TurnRecord, dict]]:
@@ -316,6 +352,7 @@ class AgentBot:
                 result = record.result
                 if result:
                     span.set_attribute("bot.steps", result.steps)
+                    span.set_attribute("bot.retries", result.retries)
                     span.set_attribute("bot.stop_reason", result.stop_reason)
                     span.set_attribute("bot.tool_calls", to_json(result.tool_calls))
                     span.set_attribute("bot.tool_call_count", len(result.tool_calls))
@@ -324,7 +361,7 @@ class AgentBot:
                     span.set_attribute("gen_ai.usage.output_tokens", result.usage.output_tokens)
                     span.set_attribute("gen_ai.usage.reasoning.output_tokens", result.usage.reasoning_tokens)
                     span.set_attribute("gen_ai.usage.total_tokens", result.usage.total_tokens)
-                    if result.stop_reason == "error":
+                    if result.error:  # a turn skipped because the quota is gone isn't a new error
                         span.status = "error"
                         span.set_attribute("error.type", (result.error or "error").split(":")[0])
                 span.set_attribute("bot.typing_delay_ms", record.typing_delay_ms)
