@@ -4,6 +4,7 @@ Run:  uvicorn app.main:app --reload
 """
 
 import logging
+import random
 from pathlib import Path
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
@@ -18,6 +19,7 @@ from app.game.engine import InvalidAction
 from app.game.room import RoomManager
 from app.llm.gemini import GeminiModel
 from app.tracing.setup import init_sentry
+from sim.players import seat_sim_players
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
@@ -62,6 +64,8 @@ async def index() -> FileResponse:
 @app.post("/api/rooms")
 async def create_room() -> dict:
     room = rooms.create_room()
+    if settings.sim_players:
+        await seat_sim_players(room, settings.sim_players, random.Random())
     return {"code": room.game.code}
 
 
