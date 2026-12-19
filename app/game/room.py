@@ -144,7 +144,14 @@ class Room:
             log.exception("bot failed during %s", self.game.phase.value)
 
     async def _finish(self) -> None:
-        save_game(self.game, self.data_dir, self.phase_time_scale)
+        game_stats = getattr(self.bot, "game_stats", None)
+        bot_stats = None
+        if game_stats:
+            try:
+                bot_stats = game_stats()
+            except Exception:
+                log.exception("bot game_stats failed")  # still save the game itself
+        save_game(self.game, self.data_dir, self.phase_time_scale, bot_stats)
         on_game_over = getattr(self.bot, "on_game_over", None)
         if on_game_over:
             try:

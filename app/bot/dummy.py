@@ -41,6 +41,9 @@ class DummyBot:
                     target = self.rng.choice(others)
                     await room.act(self.player_id, {"type": "vote", "target": target.id})
 
+    def game_stats(self) -> dict:
+        return {"kind": "dummy", "model": None, "persona": None, "out_of_quota": False, "turns": []}
+
     async def _pause(self) -> None:
         await asyncio.sleep(self.rng.uniform(*self.delay_range))
 

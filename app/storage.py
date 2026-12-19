@@ -12,7 +12,7 @@ from app.game.models import Game
 GAMES_FILE = "games.jsonl"
 
 
-def game_record(game: Game, phase_time_scale: float = 1.0) -> dict:
+def game_record(game: Game, phase_time_scale: float = 1.0, bot_stats: dict | None = None) -> dict:
     bot = game.bot
     caught = next((e for e in game.eliminations if e.was_bot), None)
     messages_by_id = {m.id: m for m in game.messages}
@@ -29,6 +29,9 @@ def game_record(game: Game, phase_time_scale: float = 1.0) -> dict:
         "bot_caught": caught is not None,
         "caught_round": caught.round if caught else None,
         "bot_player_id": bot.id if bot else None,
+        # Which bot played ("agent" or "dummy"), whether the daily quota ran out, and each
+        # turn's steps, tokens and timings. None for games saved before this was added.
+        "bot": bot_stats,
         "real_humans": sum(1 for p in game.players.values() if not p.is_bot and not p.is_sim),
         "sim_players": sum(1 for p in game.players.values() if p.is_sim),
         "players": [
@@ -59,9 +62,10 @@ def game_record(game: Game, phase_time_scale: float = 1.0) -> dict:
     }
 
 
-def save_game(game: Game, data_dir: str | Path, phase_time_scale: float = 1.0) -> Path:
+def save_game(game: Game, data_dir: str | Path, phase_time_scale: float = 1.0,
+              bot_stats: dict | None = None) -> Path:
     path = Path(data_dir) / GAMES_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(game_record(game, phase_time_scale), ensure_ascii=False) + "\n")
+        f.write(json.dumps(game_record(game, phase_time_scale, bot_stats), ensure_ascii=False) + "\n")
     return path

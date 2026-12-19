@@ -41,6 +41,14 @@ def test_save_game_appends_one_json_line_per_game(tmp_path):
     assert {"player_id": record["gave_away"][0]["player_id"], "by_sim": False, "message_id": bot_msg.id,
             "message_text": "lol same"} in record["gave_away"]
     assert any(label["message_id"] is None for label in record["gave_away"])
+    assert record["bot"] is None  # no bot stats given
+
+
+def test_record_keeps_the_bot_stats_it_is_given(tmp_path):
+    game, bot, bot_msg = finished_game_with_bot_caught()
+    stats = {"kind": "agent", "model": "fake-1", "persona": "galle", "out_of_quota": False, "turns": []}
+    record = json.loads(save_game(game, tmp_path, bot_stats=stats).read_text())
+    assert record["bot"] == stats
 
 
 def test_record_keeps_every_rounds_prompt_and_minigame_answers(tmp_path):

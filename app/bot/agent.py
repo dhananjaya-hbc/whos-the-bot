@@ -113,6 +113,28 @@ class TurnRecord:
     result: TurnResult | None = None
     message_id: str | None = None
     typing_delay_ms: int = 0
+    cancelled: bool = False  # the phase ended mid-turn
+
+    def stats(self) -> dict:
+        """This turn's numbers for the game record (the metrics script reads them)."""
+        result = self.result
+        return {
+            "round": self.round,
+            "phase": self.phase,
+            "trigger": self.trigger,
+            "cancelled": self.cancelled,
+            "sent_message": self.message_id is not None,
+            "stop_reason": result.stop_reason if result else None,
+            "error_type": result.error.split(":")[0] if result and result.error else None,
+            "steps": result.steps if result else 0,
+            "retries": result.retries if result else 0,
+            "tool_calls": result.tool_calls if result else [],
+            "input_tokens": result.usage.input_tokens if result else 0,
+            "output_tokens": result.usage.output_tokens if result else 0,
+            "total_tokens": result.usage.total_tokens if result else 0,
+            "loop_time_ms": round(result.duration_s * 1000) if result else None,
+            "typing_delay_ms": self.typing_delay_ms,
+        }
 
 
 async def run_agent_loop(model: ChatModel, system: str, user_text: str, tools: BotTools | None,
@@ -216,6 +238,16 @@ class AgentBot:
 
     def on_game_over(self, room: Room) -> None:
         spans.emit_game_summary(room.game, self.persona.key, self.turns)
+
+    def game_stats(self) -> dict:
+        """Saved with the game record, so metrics don't depend on Sentry."""
+        return {
+            "kind": "agent",
+            "model": self.model.model,
+            "persona": self.persona.key,
+            "out_of_quota": self.out_of_quota,
+            "turns": [turn.stats() for turn in self.turns],
+        }
 
     async def _discuss(self, room: Room) -> None:
         """Speak when mentioned or after a quiet while, up to `discussion_max_turns` times."""
@@ -347,6 +379,9 @@ class AgentBot:
                                 trace_id=span.trace_id, span_id=span.span_id)
             try:
                 yield span, record, context
+            except asyncio.CancelledError:
+                record.cancelled = True
+                raise
             finally:
                 self.turns.append(record)
                 result = record.result

@@ -206,3 +206,40 @@ def test_per_minute_limit_only_fails_that_turn():
     asyncio.run(bot.play_phase(room))
     asyncio.run(bot.play_phase(room))
     assert [t.result.stop_reason for t in bot.turns] == ["error", "text"]
+
+
+# ---------------------------------------------------------------- game record stats
+
+def test_game_stats_keep_each_turns_numbers():
+    game, room, bot, model = setup(replies=[reply("", call("get_suspicion")), reply("Pilawoos")])
+    asyncio.run(bot.play_phase(room))
+    stats = bot.game_stats()
+    assert stats["kind"] == "agent" and stats["model"] == "fake-1" and stats["out_of_quota"] is False
+    [turn] = stats["turns"]
+    assert turn["phase"] == "prompt" and turn["stop_reason"] == "text" and turn["sent_message"]
+    assert turn["steps"] == 2 and turn["tool_calls"] == ["get_suspicion"]
+    assert turn["total_tokens"] == 30 and turn["cancelled"] is False
+
+
+def test_game_stats_mark_quota_and_cancelled_turns():
+    game, room, bot, model = setup(replies=[QuotaExceeded("per day limit", daily=True)])
+    asyncio.run(bot.play_phase(room))
+    assert bot.game_stats()["out_of_quota"] is True
+    assert bot.game_stats()["turns"][0]["error_type"] == "QuotaExceeded"
+
+    class SlowModel(FakeModel):
+        async def generate(self, system, history, tools):
+            await asyncio.sleep(5)  # still "thinking" when the phase ends
+
+    game, room, bot, model = setup()
+    bot.model = SlowModel([])
+
+    async def cancel_mid_turn():
+        task = asyncio.create_task(bot.play_phase(room))
+        await asyncio.sleep(0.01)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+    asyncio.run(cancel_mid_turn())
+    [turn] = bot.game_stats()["turns"]
+    assert turn["cancelled"] is True and turn["stop_reason"] is None and not turn["sent_message"]

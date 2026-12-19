@@ -94,4 +94,5 @@ def test_bench_runner_plays_and_saves_games(tmp_path):
     records = [json.loads(line) for line in (tmp_path / "games.jsonl").read_text().splitlines()]
     assert [r["environment"] for r in records] == ["bench", "bench"]
     assert records[0]["real_humans"] == 0 and records[0]["sim_players"] == 5
+    assert records[0]["bot"]["kind"] == "dummy"  # the room saved the bot's stats
     assert "games played:   2" in summarize(results)
