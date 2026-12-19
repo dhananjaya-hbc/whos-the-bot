@@ -15,7 +15,9 @@ invoke_agent Who's the Bot              gen_ai.invoke_agent   one bot turn
 ```
 
 - The chat span ends **before** its tools run, so model and tool spans are siblings under the agent span.
-- At most 4 model calls per turn (`bot.stop_reason = max_steps` if hit).
+- At most 2 model calls per turn (`bot.stop_reason = max_steps` if hit). On the last call only `cast_vote` is offered, so the model has to answer.
+- If Gemini is overloaded (503/504), the call is retried once when the phase has time left. The failed attempt stays in the trace as a red chat span.
+- After a daily-quota error, the rest of the game's turns make no model calls (`bot.stop_reason = quota`, no chat span).
 - Mini-game turns have a single chat span and no tools. Vote turns usually call `cast_vote`.
 
 ## Trace per finished game
@@ -61,7 +63,8 @@ Each `bot.turn_label` carries `bot.gave_away` and a copy of its turn's numbers. 
 | `bot.trigger` | Why the bot acted: `phase_start`, `mentioned` or `unprompted` |
 | `bot.suspicion` | Mentions of the bot by others plus votes against it, at the start of the turn |
 | `bot.steps` | Model calls in the turn |
-| `bot.stop_reason` | `text` (answered), `max_steps` (gave up) or `error` (model failed) |
+| `bot.stop_reason` | `text` (answered), `max_steps` (gave up), `error` (model failed) or `quota` (daily quota used up, no call made after the first failure) |
+| `bot.retries` | Retries after an overloaded model (0 or 1) |
 | `bot.tool_calls` / `bot.tool_call_count` | Tools called, in order (JSON) / how many |
 | `bot.loop_time_ms` | Time in model and tool calls, without the humanizer's delays |
 | `bot.typing_delay_ms` | The humanizer's deliberate typing delay |
