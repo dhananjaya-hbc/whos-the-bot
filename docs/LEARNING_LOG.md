@@ -126,3 +126,13 @@ Played in the browser, still at `PHASE_TIME_SCALE=0.25` and `MIN_HUMANS=2`, with
 - Decision: stay on the free tier (no billing). Real-Gemini requests are now the scarce resource. Real games are played at full speed so no request is wasted on a turn that gets cut off. Tests use the fake model or the dummy bot.
 - **Lesson:** Sentry found the quota problem. The terminal only showed a warning, and Issues gave the exact quota name and limit.
 - Fix: the game record now keeps every round's prompt and minigame answers (they were cleared each round and never saved).
+
+### First full-speed game (19 Dec 2026)
+3 tabs, `PHASE_TIME_SCALE=1`, `MIN_HUMANS=3`. Lasted 174 s.
+- **The bot won in round 1.** The humans voted out a human (the bot's vote joined theirs). With 3 humans, one wrong vote leaves 2, so the bot wins at once.
+- The bot's prompt answer was "hotel de pilawoos cheese kottu at 2am hits different fr 😭", the only fluent answer next to "nana", "Ricorn" and "bika". One human voted for the bot anyway.
+- **Gemini took about 33 s** for that reply, and typing added 11.7 s, so the bot answered last, about 45 s into a 60 s phase.
+- The minigame and vote calls failed with 503 errors (Issue WHOS-THE-BOT-2). **The fallbacks worked:** the bot guessed the minigame answers and still voted (`bot.fallback_vote = true` in the trace).
+- The discussion turn was cut off: nobody chatted, and Gemini hadn't answered when the 45 s ended.
+- **Only 4 Gemini requests** for the whole game (about $0.0013), well within the 20 per day.
+- Phase 3 works in a real game: one trace per turn, errors as Issues, cut-off turns marked, and the turn label linking the bot's message to its turn.
