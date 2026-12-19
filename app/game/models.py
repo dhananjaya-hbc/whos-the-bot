@@ -39,6 +39,7 @@ class Player:
     nickname: str = ""  # assigned at game start, the same way for humans and the bot
     avatar: str = ""
     is_bot: bool = False
+    is_sim: bool = False  # a scripted bench player (sim/players.py), never shown to browsers
     alive: bool = True
     eliminated_round: int | None = None
 

@@ -64,3 +64,20 @@ def test_a_whole_game_runs_with_five_sim_players(tmp_path):
     assert any(e.votes for e in game.eliminations)  # and they voted
     record = json.loads((tmp_path / "games.jsonl").read_text())
     assert record["environment"] == "bench"
+
+
+def test_sim_players_are_marked_but_browsers_cannot_see_it():
+    from app.game import engine
+
+    async def seat():
+        manager = RoomManager(dummy_bot_factory(), "v1", "solo", min_humans=5, data_dir="unused")
+        room = manager.create_room()
+        real_person = room.join()
+        await seat_sim_players(room, 4, random.Random(1))
+        return room, real_person
+
+    room, real_person = asyncio.run(seat())
+    assert sum(p.is_sim for p in room.game.players.values()) == 4
+    assert not room.game.players[real_person].is_sim
+    view = engine.view_for(room.game, real_person)
+    assert all("is_sim" not in p for p in view["players"])

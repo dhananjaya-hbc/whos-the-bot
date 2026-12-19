@@ -29,8 +29,11 @@ def game_record(game: Game, phase_time_scale: float = 1.0) -> dict:
         "bot_caught": caught is not None,
         "caught_round": caught.round if caught else None,
         "bot_player_id": bot.id if bot else None,
+        "real_humans": sum(1 for p in game.players.values() if not p.is_bot and not p.is_sim),
+        "sim_players": sum(1 for p in game.players.values() if p.is_sim),
         "players": [
-            {"id": p.id, "nickname": p.nickname, "is_bot": p.is_bot, "eliminated_round": p.eliminated_round}
+            {"id": p.id, "nickname": p.nickname, "is_bot": p.is_bot, "is_sim": p.is_sim,
+             "eliminated_round": p.eliminated_round}
             for p in (game.players[pid] for pid in game.seat_order)
         ],
         "prompts": game.asked_prompts,
@@ -42,6 +45,7 @@ def game_record(game: Game, phase_time_scale: float = 1.0) -> dict:
         "gave_away": [
             {
                 "player_id": player_id,
+                "by_sim": game.players[player_id].is_sim,
                 "message_id": message_id,
                 "message_text": messages_by_id[message_id].text if message_id else None,
             }

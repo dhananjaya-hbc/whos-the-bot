@@ -38,7 +38,7 @@ def test_save_game_appends_one_json_line_per_game(tmp_path):
     assert record["winner"] == "humans"
     assert record["bot_caught"] is True and record["caught_round"] == 1
     assert record["bot_player_id"] == bot.id
-    assert {"player_id": record["gave_away"][0]["player_id"], "message_id": bot_msg.id,
+    assert {"player_id": record["gave_away"][0]["player_id"], "by_sim": False, "message_id": bot_msg.id,
             "message_text": "lol same"} in record["gave_away"]
     assert any(label["message_id"] is None for label in record["gave_away"])
 
@@ -64,3 +64,16 @@ def test_record_keeps_every_rounds_prompt_and_minigame_answers(tmp_path):
     assert rounds[1]["answers"][player.id][0] is False
     assert len(rounds[0]["questions"]) == len(rounds[0]["answers"][player.id])
     assert record["prompts"] == game.asked_prompts and len(record["prompts"]) == 3
+
+
+def test_record_tells_real_people_from_scripted_players(tmp_path):
+    game, bot, bot_msg = finished_game_with_bot_caught()
+    real, sim = list(game.gave_away)  # the two players who answered "gave it away"
+    third = next(p for p in game.players.values() if not p.is_bot and p.id not in (real, sim))
+    game.players[sim].is_sim = third.is_sim = True  # one real person, two scripted players
+
+    record = json.loads(save_game(game, tmp_path).read_text())
+    assert (record["real_humans"], record["sim_players"]) == (1, 2)
+    by_player = {label["player_id"]: label["by_sim"] for label in record["gave_away"]}
+    assert by_player == {real: False, sim: True}
+    assert sum(p["is_sim"] for p in record["players"]) == 2

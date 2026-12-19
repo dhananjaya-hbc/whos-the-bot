@@ -220,6 +220,7 @@ async def seat_sim_players(room: Room, count: int, rng: random.Random) -> list[S
     players = []
     for i in range(count):
         player_id = room.join()
+        room.game.players[player_id].is_sim = True
         player = SimPlayer(room, player_id, PERSONALITIES[i % len(PERSONALITIES)], random.Random(rng.random()))
         await room.connect(player_id, player)
         players.append(player)
