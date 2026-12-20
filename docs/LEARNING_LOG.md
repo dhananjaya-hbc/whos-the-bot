@@ -136,3 +136,26 @@ Played in the browser, still at `PHASE_TIME_SCALE=0.25` and `MIN_HUMANS=2`, with
 - The discussion turn was cut off: nobody chatted, and Gemini hadn't answered when the 45 s ended.
 - **Only 4 Gemini requests** for the whole game (about $0.0013), well within the 20 per day.
 - Phase 3 works in a real game: one trace per turn, errors as Issues, cut-off turns marked, and the turn label linking the bot's message to its turn.
+
+## Phase 4: Data sources (20 Dec 2026)
+
+### Decisions
+- **Free tier only, one model.** The bot stays on `gemini-3.8-flash`. The brief planned LLM agents as bench players, but with 20 requests a day there aren't enough for them. **Bench players are scripted instead** (`sim/players.py`: 5 personalities, suspicion from answer timing, polish and mentions).
+- **No friends available, so the `live` data source became `solo`**: one real person plus `SIM_PLAYERS=4` scripted players. See `docs/SOLO_TESTING.md`.
+- Bench games use the dummy bot by default (free). They test the code, not the bot.
+
+### What was built
+- **Bot budget:** at most 2 model calls per turn and one discussion message per round. One retry on 503/504 if the phase has time left. After a daily-quota error, no more calls that game: the bot uses its fallbacks instead.
+- **Provider-neutral errors** (`ModelOverloaded`, `QuotaExceeded`), so the agent doesn't depend on Gemini's error classes.
+- **Scripted players** join rooms through `send_json`, like a browser. They are marked `is_sim`, counted apart in records (`real_humans` and `sim_players`) and in Sentry, and only real people's gave-away picks count as labels.
+- **Bench runner** `python -m sim.run`. **Metrics** `python -m analysis.metrics`: per-game and per-turn CSVs, solo and bench kept apart, and the summary says which games were left out and why.
+- **Each game record keeps the bot's turn stats** (calls, tokens, timings, cancelled turns), so the numbers don't depend on reading them back from Sentry.
+
+### Lesson: simulated vs real data
+- 20 bench games against the dummy bot: **the bot won 17**, with 16 tied votes in 75 rounds. The dummy bot only posts fixed lines, so this measures the *scripted players* (weak detectives), not the bot.
+- **Simulated data answers "does it run?"** (crashes, timings, whether every phase ends). **Real data answers "does it fool people?"** Mixing them would make the bot look better than it is, so they are never averaged together.
+- The earlier Gemini games (18 and 19 Dec) were `dev` games at test settings without turn stats. They're kept as stories, not numbers.
+- With one real person and a few games, results are **case studies backed by traces**, not statistics. The write-up must say so.
+
+### Checked
+- The phone joined over the laptop's hotspot (`--host 0.0.0.0`) and played a full game against the dummy bot.
