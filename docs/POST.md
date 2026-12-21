@@ -60,8 +60,11 @@ game_summary Who's the Bot        bot.game_summary
 
 Each label carries `bot.gave_away` (true or false). In Explore I can filter `span.op:bot.turn_label`, group by `bot.gave_away`, and compare the turns that got the bot caught with the turns that didn't, in one query.
 
-<!-- SCREENSHOT 1: one bot turn's trace waterfall (chat, execute_tool, chat, bot.typing) -->
-<!-- SCREENSHOT 2: the Conversations view of one game -->
+![Sentry trace of one bot turn: a Gemini call, a recall_persona_facts tool call, a second Gemini call, then the typing delay](UPLOAD:1-bot-turn.png)
+*One bot turn, 8.2 s: Gemini thinks (3.1 s), the bot calls `recall_persona_facts` (0.05 ms), Gemini answers (2.7 s), then the bot "types" (2.3 s).*
+
+![Sentry Conversation view of the recorded game: 20 LLM calls, 0 tokens, 22 errors, with the chat the bot received](UPLOAD:2-conversation.png)
+*The recorded game as one Sentry Conversation: 20 LLM calls, 0 tokens back. The bot received every message, including "Silver Monkey took ages to answer", and never replied.*
 
 ## How it performs
 
@@ -79,7 +82,8 @@ The recorded game on 21 Dec looks very different. I come back to it below.
 
 Cost was never the problem. A whole game costs less than one cent. **Time was the problem**, and on the free tier, the **number of requests** was too.
 
-<!-- SCREENSHOT 3: AI Agents dashboard (Models tab: latency and tokens) -->
+![Sentry AI Agents Overview over 14 days: agent runs, estimated cost, duration, LLM calls by model, tokens used and tool calls](UPLOAD:3-agents-dashboard.png)
+*Sentry's AI Agents dashboard over 14 days. The two `gemini-4-hydrogen` calls are setup smoke tests, left out of the numbers above.*
 
 ## What went wrong
 
@@ -142,8 +146,11 @@ Two things in that trace were my fault, not Gemini's:
 - **My retries made it worse.** 6 of the 20 requests were retries against a model that had just failed. A retry is a good idea for one random 503. When every call is failing, it just burns quota twice as fast.
 - **A silent bot is a dead giveaway.** I had a fallback for the vote, because a bot that never votes stands out. I didn't think about a bot that never talks.
 
-<!-- SCREENSHOT 4: the quota Issue (WHOS-THE-BOT-3) -->
-<!-- SCREENSHOT 5: a trace with a red chat span (503) and bot.fallback_vote = true -->
+![Sentry Issues: ModelOverloaded 503, ReadTimeout, QuotaExceeded 429 and ServerError](UPLOAD:4-issues.png)
+*Every way Gemini failed, grouped by Sentry Issues: overloaded (503), timeout, daily quota (429).*
+
+![Sentry trace of the bot's round 2 turn: a Gemini call fails after 2.65 s, the retry hangs for 28.84 s and fails, no message sent](UPLOAD:5-failed-turn.png)
+*Round 2 of the recorded game. The first call failed in 2.65 s, the bot waited 3 s and retried, and the retry hung for 28.8 s before failing too. 34.5 s gone and nothing said.*
 
 ## How I fixed it
 
