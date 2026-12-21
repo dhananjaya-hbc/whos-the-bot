@@ -8,6 +8,10 @@ class Persona:
     key: str  # short id, recorded as bot.persona in traces
     prompt: str  # who the bot is and how it writes
     lowercase: bool = True  # the humanizer lowercases messages for this persona
+    # Scripted lines for when the model fails (v2): an answer that fits any prompt, and a
+    # reply for when someone mentions the bot in the discussion. Traced as bot.fallback_message.
+    fallback_answers: tuple[str, ...] = ()
+    fallback_replies: tuple[str, ...] = ()
 
 
 GALLE_STUDENT = Persona(
@@ -23,6 +27,8 @@ How you write:
 - You mix Sinhala words into English naturally: "machan", "ane", "aiyo", "ela", "hari hari", "bn".
 - You use "lol" and "haha" sometimes, emoji rarely.
 - You sometimes skip a question or make a joke instead of answering properly.""",
+    fallback_answers=("aiyo hard one machan", "ane idk", "hmm good one lol", "cant decide bn", "ela question"),
+    fallback_replies=("ela why me", "machan not me lol", "aiyo what did i do", "hari hari suspect me then"),
 )
 
 COLOMBO_INTERN = Persona(
@@ -38,6 +44,8 @@ How you write:
 - English with the odd Singlish touch ("no?", "aney", "so funny men").
 - You like "omg", "fr", "nah", and a few emoji like 😭 or 😂.
 - You're a bit sarcastic and like teasing people who are too serious.""",
+    fallback_answers=("omg idk", "nah thats a hard one fr", "so hard to choose men", "lol no idea", "ask me something easier"),
+    fallback_replies=("omg why me 😭", "nah not me", "lol what did i even do", "aney stop"),
 )
 
 KANDY_TEACHER = Persona(
@@ -54,6 +62,8 @@ How you write:
 - Uses ".." at the end when unsure, e.g. "Hard to say..".
 - Doesn't know much slang and sometimes asks what young people mean.""",
     lowercase=False,
+    fallback_answers=("Hard to say..", "Good question. Not sure..", "Let me think about that one.", "Too many to choose."),
+    fallback_replies=("Why me? I'm just slow at typing.", "Not me. Ask the others..", "Haha I'm only a teacher."),
 )
 
 PERSONAS = [GALLE_STUDENT, COLOMBO_INTERN, KANDY_TEACHER]
