@@ -73,7 +73,7 @@ These are from my Sentry project, `gemini-3.8-flash`, everything up to 20 Dec:
 | Tokens per finished bot turn | about 630 (5,665 over 9 turns) |
 | Cost per game | **$0.0013 to $0.0058** |
 
-<!-- TODO after today's game: add a row for the recorded game: turns, requests, tokens, cost -->
+The recorded game on 21 Dec looks very different. I come back to it below.
 
 Cost was never the problem. A whole game costs less than one cent. **Time was the problem**, and on the free tier, the **number of requests** was too.
 
@@ -116,6 +116,28 @@ Mid-game, a discussion turn failed and Sentry opened an Issue: **`ClientError: Y
 
 Gemini also returned **503 "high demand"** errors four times (another Issue). Each one left a red `chat` span in the trace.
 
+### 5. The recorded game: the bot lost without saying a word
+
+On 21 Dec I played the game in the demo video, at full speed, right after my quota reset. Humans won in round 4. Then I opened the traces and found that the bot never sent a single message. Not one, in four rounds.
+
+| Game `2b384376` | |
+|---|---|
+| Gemini requests | **20**, the whole day's quota |
+| Tokens that came back | **0** |
+| Errors | 14 × `503 UNAVAILABLE` (model overloaded), 1 × `ReadTimeout` |
+| Cut off by the phase timer | 5 |
+| Retries | 6 |
+| Quota ran out | round 3. Round 4 ran on fallbacks only. |
+
+Gemini's free tier was overloaded for the whole game. Most failed calls took 23 to 30 seconds to fail, so each one ate half a phase. My fallbacks did their job: the bot still guessed the rapid-fire answers and still voted. But nothing covered the chat, so it sat in silence while everyone else answered "best kottu place in your city?".
+
+The scripted players noticed ("Silver Monkey took ages to answer") and voted it out. I didn't. I voted for two other players. At the end I answered "which message gave it away?" with **nothing**, which was right, because there was no message.
+
+Two things in that trace were my fault, not Gemini's:
+
+- **My retries made it worse.** 6 of the 20 requests were retries against a model that had just failed. A retry is a good idea for one random 503. When every call is failing, it just burns quota twice as fast.
+- **A silent bot is a dead giveaway.** I had a fallback for the vote, because a bot that never votes stands out. I didn't think about a bot that never talks.
+
 <!-- SCREENSHOT 4: the quota Issue (WHOS-THE-BOT-3) -->
 <!-- SCREENSHOT 5: a trace with a red chat span (503) and bot.fallback_vote = true -->
 
@@ -131,16 +153,21 @@ Each fix came from something in a trace.
 | Bot didn't vote when Gemini failed | Fallback: a random vote, marked `bot.fallback_vote = true` |
 | 20 requests a day | At most 2 model calls per turn, one discussion message per round. On the last step only `cast_vote` is offered, so the model has to finish. |
 | Quota gone mid-game | After the first daily-quota error the bot stops calling Gemini for that game (`bot.stop_reason = quota`) and plays on fallbacks. One Issue, not ten. |
+| **v2:** retries burned quota on a model that was down | **Overload breaker.** After 2 failed turns in a row, the next 2 turns make no call (`bot.stop_reason = breaker`), then one call is tried again. No retries after a failed turn until a call works. |
+| **v2:** the bot went silent | **Fallback lines.** If the model fails on a prompt, or when someone mentions the bot in the discussion, it sends a short line in its persona's style ("Hard to say..", "ela why me"). Marked `bot.fallback_message = true`, so the trace never pretends Gemini wrote it. |
+| **v2:** prompt turns still waiting when the timer ran out | **Answer deadline.** If Gemini hasn't answered the prompt 12 seconds before the phase ends, the bot stops waiting and sends a fallback line (`bot.stop_reason = late`). |
 
 In the next full game, the minigame and vote calls both hit 503s. **The fallbacks worked**: the bot still answered the minigame, still voted, and the trace showed `bot.fallback_vote = true`. The whole game used 4 requests.
 
-<!-- TODO after today's game: what happened in the recorded game, 3-4 lines. Who won? Which message gave it away? What did its trace show? -->
+For v2 I replayed the 21 Dec turn outcomes through the new rules, turn by turn. By the end of round 3 the bot would have used **8 requests instead of 20**. It would have answered all three prompts and replied when it was accused, with fallback lines, because Gemini still wouldn't have answered. That's a replay, not a live game: my quota was gone for the day. Both fixes are covered by tests with a fake model, and v2 runs as its own release (`whos-the-bot@v2`) in Sentry, so the next real game can be compared with v1 side by side.
+
+<!-- TODO(you, optional): if you play a v2 game later, add 2-3 lines here on what happened -->
 
 ## Bonus
 
 - **Conversations:** every game is one conversation (`gen_ai.conversation.id = game.id`), so I can replay the bot's side of a full game in order.
 - **Broken tool calls:** a tool call with bad arguments returns an error to the model and marks the `execute_tool` span as `error`, so it stands out in the waterfall.
-- **Wasted requests:** 12 requests spent on turns that were cut off, 0 tokens back. On a request-limited free tier that's the waste that matters, and the `bot.cancelled` attribute made it a one-line query.
+- **Wasted requests:** before the recorded game, 12 requests went to turns that were cut off, with 0 tokens back. In the recorded game, all 20 requests came back with 0 tokens, and 6 of them were my own retries. On a request-limited free tier that's the waste that matters, and `bot.cancelled`, `bot.retries` and `bot.stop_reason` made each one a one-line query.
 - **Human labels on traces:** the "which message gave it away?" answers are span-linked to the turn that wrote the message. I haven't seen that done anywhere else.
 
 ## Honest limits
