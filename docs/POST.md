@@ -6,7 +6,7 @@ tags: sentrychallenge, devchallenge, ai, python
 
 *This is a submission for the [Sentry Agent Tracing Challenge](https://dev.to/challenges/sentry-2026-12-02).*
 
-<!-- TODO(you): one or two lines in your own words about why you built this. The real reason, even if it's small. -->
+I'm an IT undergrad at the University of Moratuwa. Most agent demos I've seen end with "and it worked". I wanted an agent where a person decides if it worked. So I put one in a game where its only job is to not get caught.
 
 ## What I built
 
@@ -176,7 +176,9 @@ I had no friends free to play during the challenge, so real games are **me plus 
 
 ## What I learned
 
-<!-- TODO(you): 2-3 lines in your own words. One thing that surprised you. -->
+What surprised me most: the bot didn't get caught for being clever or for being weird. It got caught for being quiet. I sat in a chat with a player who said nothing for four rounds and still voted for two humans. Before this I thought the hard part of a human-like agent was the writing. The traces showed me the hard part was showing up on time.
+
+The other lesson: test with the real thing early. All my tests passed while every bot turn was stuck inside one 47-second trace. One real game in a browser showed it straight away.
 
 ---
 
