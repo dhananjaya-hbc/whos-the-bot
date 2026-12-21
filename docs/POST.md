@@ -27,7 +27,9 @@ The stack is small: FastAPI and WebSockets, plain JS, `gemini-3.8-flash` on the 
 
 ## Demo
 
-<!-- TODO(you): embed the video, e.g. {% embed https://youtu.be/... %} -->
+{% embed https://youtu.be/XpjQELw0q-M %}
+
+This is the full recorded game from 21 Dec: me plus 4 scripted players against the bot, at normal speed.
 
 Code: https://github.com/dhananjaya-hbc/whos-the-bot
 
