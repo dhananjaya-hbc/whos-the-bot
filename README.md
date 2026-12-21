@@ -5,7 +5,6 @@ A party game in an anonymous group chat. Six masked players: five humans and one
 Built for the [DEV × Sentry Agent Tracing Challenge](https://dev.to/challenges/sentry-2026-12-02).
 
 - **Demo video:** https://youtu.be/XpjQELw0q-M
-- **Write-up:** [docs/POST.md](docs/POST.md)
 
 ![Sentry trace of the bot's round 2 turn: a Gemini call fails after 2.65 s, the retry hangs for 28.84 s and fails, no message sent](https://dev-to-uploads.s3.us-east-2.amazonaws.com/uploads/articles/n8hc4mqqirnpbl1dms0j.png)
 *One bot turn in Sentry: Gemini overloaded, a retry that hung for 28.8 s, and no message sent. The bot lost that game without saying a word.*
@@ -19,8 +18,6 @@ Built for the [DEV × Sentry Agent Tracing Challenge](https://dev.to/challenges/
 | Gemini's free tier allows 20 requests a day, and the limit was hit mid-game | At most 2 model calls per turn; after a daily-quota error the bot stops calling Gemini and plays on fallbacks |
 | In the recorded game every call failed (503), and retries spent 6 of the 20 requests | **v2:** an overload breaker that skips calls after 2 failed turns in a row |
 | The bot never said a word, and the silence got it caught | **v2:** short fallback lines in the persona's style, and an answer deadline 12 s before the phase ends |
-
-The full story, with screenshots and numbers, is in [docs/POST.md](docs/POST.md).
 
 ## How the bot is traced
 
@@ -83,12 +80,60 @@ The metrics keep solo/live games (a real person deciding) apart from bench games
 
 ## Architecture
 
-The game rules are plain synchronous Python with no timers or networking (`app/game/engine.py`), so they're easy to test. A `Room` (`app/game/room.py`) wraps one game with asyncio phase timers, the players' WebSocket connections and the bot. Humans, scripted players and the bot all act through the same `Room.act` path. The browser only ever receives `view_for(game, player)`, which hides the bot's identity and other players' votes until the game ends.
+```mermaid
+flowchart LR
+  subgraph players["Players"]
+    browser["Browser<br/>laptop or phone"]
+    sims["Scripted players<br/>sim/players.py"]
+  end
 
+  subgraph server["FastAPI server"]
+    ws["WebSocket<br/>one per player"]
+    room["Room<br/>phase timers, broadcast"]
+    engine["Game engine<br/>rules and votes"]
+    bot["Bot agent<br/>app/bot/agent.py"]
+    records[("Game records<br/>data/games.jsonl")]
+  end
+
+  gemini["Gemini API<br/>gemini-3.8-flash"]
+  sentry["Sentry<br/>traces, Issues, Conversations"]
+  metrics["Metrics<br/>analysis/metrics.py"]
+
+  browser <-->|"actions and views"| ws
+  ws -->|"Room.act"| room
+  sims -->|"Room.act"| room
+  bot -->|"Room.act"| room
+  room --> engine
+  room -->|"view_for each player"| ws
+  bot <-->|"model calls and tool calls"| gemini
+  bot -.->|"spans"| sentry
+  room -->|"game over"| records
+  records --> metrics
 ```
-browser ──WebSocket──▶ app/main.py ──▶ Room.act ──▶ engine (rules)
-                                         ▲    │
-                bot / scripted players ──┘    └──▶ broadcast each player's view
+
+The game rules are plain synchronous Python with no timers or networking (`app/game/engine.py`), so they're easy to test. A `Room` (`app/game/room.py`) wraps one game with asyncio phase timers, the players' WebSocket connections and the bot. Humans, scripted players and the bot all act through the same `Room.act` path, so the bot can't do anything a player couldn't. The browser only ever receives `view_for(game, player)`, which hides the bot's identity and other players' votes until the game ends.
+
+### One bot turn
+
+```mermaid
+sequenceDiagram
+  participant Room
+  participant Bot as Bot agent
+  participant Gemini
+  participant Sentry
+
+  Room->>Bot: a phase starts (prompt, minigame, discussion or vote)
+  Note over Bot,Sentry: invoke_agent span opens
+  Bot->>Gemini: chat with the game state and recent messages
+  Gemini-->>Bot: tool call, for example get_suspicion
+  Note over Bot: execute_tool span
+  Bot->>Gemini: chat with the tool result
+  Gemini-->>Bot: the chat message
+  Note over Bot: bot.typing span (a human-like delay)
+  Bot->>Room: Room.act sends the message or vote
+  Note over Bot,Gemini: On a 503, timeout or used-up quota the bot uses a breaker, a fallback line or a fallback vote
+  Room-->>Bot: game over
+  Bot->>Sentry: game_summary trace, one turn_label per message, linked to its turn
 ```
 
 | Folder | What lives there |
@@ -100,7 +145,7 @@ browser ──WebSocket──▶ app/main.py ──▶ Room.act ──▶ engine
 | `static/` | The browser client: plain HTML, CSS and JavaScript, hand-drawn SVG masks |
 | `sim/` | Scripted players and the bench runner |
 | `analysis/` | Metrics script |
-| `docs/` | Write-up, span map, solo testing guide, learning log |
+| `docs/` | Span map, solo testing guide, learning log |
 
 ## Privacy
 
