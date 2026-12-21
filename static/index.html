@@ -4,69 +4,74 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Who's the Bot?</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <style>
-    html, body { height: 100%; }
-    body { -webkit-tap-highlight-color: transparent; }
-    .fade-in { animation: fade .25s ease-out; }
-    @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-  </style>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bowlby+One&family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css">
 </head>
-<body class="bg-slate-950 text-slate-100 antialiased">
-  <div class="mx-auto flex h-full max-w-xl flex-col">
-
-    <!-- Home: create or join a room -->
-    <section id="home" class="flex flex-1 flex-col justify-center gap-8 px-6">
-      <div class="text-center">
-        <div class="text-6xl">🤖❓</div>
-        <h1 class="mt-4 text-4xl font-bold tracking-tight">Who's the Bot?</h1>
-        <p class="mt-3 text-slate-400">Six players. Five humans. One AI pretending to be human.<br>Find it before it outlasts you.</p>
-      </div>
-      <button id="create-btn" class="rounded-2xl bg-indigo-500 py-4 text-lg font-semibold hover:bg-indigo-400 active:scale-[.99]">Create a room</button>
-      <form id="join-form" class="flex gap-2">
-        <input id="join-code" maxlength="4" placeholder="CODE" autocomplete="off"
-               class="w-full rounded-2xl bg-slate-800 px-4 py-4 text-center text-lg font-mono uppercase tracking-[.4em] outline-none ring-indigo-400 focus:ring-2">
-        <button class="rounded-2xl bg-slate-700 px-6 font-semibold hover:bg-slate-600">Join</button>
+<body>
+  <!-- Home: a masked crowd, then create or join -->
+  <main id="home" class="screen home">
+    <div class="poster">
+      <div id="crowd" class="crowd" aria-hidden="true"></div>
+      <h1>Who's the Bot?</h1>
+      <p class="lede">Six masks. Five humans behind them. One mask has no face underneath.</p>
+    </div>
+    <div class="panel actions">
+      <button id="create-btn" class="btn primary">Host a room</button>
+      <form id="join-form" class="join">
+        <label for="join-code" class="sr">Room code</label>
+        <input id="join-code" maxlength="4" placeholder="CODE" autocomplete="off" spellcheck="false">
+        <button class="btn">Join</button>
       </form>
-      <p class="text-center text-xs text-slate-500">Chat is recorded for an experiment on AI agents. You get a random animal name; don't share personal details.</p>
-    </section>
+      <p class="fine">Chat is recorded for an experiment on AI agents. You get a random animal mask, so don't share personal details.</p>
+    </div>
+  </main>
 
-    <!-- Lobby: waiting for players -->
-    <section id="lobby" class="hidden flex-1 flex-col justify-center gap-8 px-6 text-center">
-      <div>
-        <p class="text-sm uppercase tracking-widest text-slate-400">Room code</p>
-        <p id="lobby-code" class="mt-2 font-mono text-6xl font-bold tracking-[.3em]"></p>
-        <button id="copy-link" class="mt-3 text-sm text-indigo-300 hover:text-indigo-200">Copy invite link</button>
-      </div>
-      <div>
-        <p id="lobby-count" class="text-2xl font-semibold"></p>
-        <p class="mt-1 text-slate-400">Names are handed out when the game starts, so nobody can tell who's who.</p>
-      </div>
-      <button id="start-btn" class="rounded-2xl bg-indigo-500 py-4 text-lg font-semibold hover:bg-indigo-400 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400">Start game</button>
-    </section>
+  <!-- Lobby: a ticket with the room code and the empty seats -->
+  <main id="lobby" class="screen lobby">
+    <div class="ticket">
+      <p class="label">Room code</p>
+      <p id="lobby-code" class="code"></p>
+      <button id="copy-link" class="link"><span data-icon="copy"></span>Copy invite link</button>
+    </div>
+    <div id="seats" class="seats"></div>
+    <p id="lobby-count" class="count"></p>
+    <p class="fine">Masks are handed out when the game starts, so nobody knows who's who.</p>
+    <button id="start-btn" class="btn primary">Start the game</button>
+  </main>
 
-    <!-- Game -->
-    <section id="game" class="hidden min-h-0 flex-1 flex-col">
-      <header class="flex items-center justify-between border-b border-slate-800 px-4 py-3">
+  <!-- Game -->
+  <main id="game" class="screen game">
+    <header class="bar">
+      <div class="phase">
+        <span id="phase-icon" class="phase-icon"></span>
         <div>
-          <p id="phase-label" class="font-semibold"></p>
-          <p id="round-label" class="text-xs text-slate-400"></p>
+          <p id="phase-label" class="phase-name"></p>
+          <p id="round-label" class="sub"></p>
         </div>
-        <div id="me" class="text-right text-sm"></div>
-        <div id="timer" class="ml-3 w-14 rounded-xl bg-slate-800 py-2 text-center font-mono text-lg tabular-nums"></div>
-      </header>
-      <div id="players" class="flex gap-2 overflow-x-auto border-b border-slate-800 px-4 py-2"></div>
-      <div id="stage" class="border-b border-slate-800 px-4 py-4"></div>
-      <div id="chat" class="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-3"></div>
-      <form id="chat-form" class="flex gap-2 border-t border-slate-800 p-3">
-        <input id="chat-input" maxlength="200" autocomplete="off"
-               class="w-full rounded-xl bg-slate-800 px-4 py-3 outline-none ring-indigo-400 focus:ring-2 disabled:opacity-50">
-        <button id="chat-send" class="rounded-xl bg-indigo-500 px-5 font-semibold hover:bg-indigo-400 disabled:bg-slate-700">Send</button>
-      </form>
-    </section>
-  </div>
+      </div>
+      <div id="me" class="me"></div>
+      <div class="timer" aria-live="off">
+        <svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="19" class="track"/><circle id="timer-ring" cx="22" cy="22" r="19" class="ring"/></svg>
+        <span id="timer"></span>
+      </div>
+    </header>
+    <div id="players" class="players"></div>
+    <div class="board">
+      <section id="stage" class="stage card"></section>
+      <section class="talk card">
+        <div id="chat" class="chat"></div>
+        <form id="chat-form" class="composer">
+          <label for="chat-input" class="sr">Message</label>
+          <input id="chat-input" maxlength="200" autocomplete="off">
+          <button id="chat-send" class="btn send" aria-label="Send"><span data-icon="send"></span></button>
+        </form>
+      </section>
+    </div>
+  </main>
 
-  <div id="toast" class="pointer-events-none fixed inset-x-0 bottom-24 mx-auto hidden w-fit rounded-xl bg-rose-500 px-4 py-2 text-sm font-medium shadow-lg"></div>
+  <div id="toast" class="toast" role="status"></div>
 
   <script src="/static/app.js"></script>
 </body>
