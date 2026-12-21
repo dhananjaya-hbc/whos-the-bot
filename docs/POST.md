@@ -124,9 +124,9 @@ On 21 Dec I played the game in the demo video, at full speed, right after my quo
 
 | Game `2b384376` | |
 |---|---|
-| Gemini requests | **20**, the whole day's quota |
+| Gemini requests | **20**. The last one was refused: daily quota used up (3 more had gone to a false start a few minutes earlier) |
 | Tokens that came back | **0** |
-| Errors | 14 × `503 UNAVAILABLE` (model overloaded), 1 × `ReadTimeout` |
+| Errors | 14 × `503 UNAVAILABLE` (model overloaded), 1 × `429 RESOURCE_EXHAUSTED` (quota) |
 | Cut off by the phase timer | 5 |
 | Retries | 6 |
 | Quota ran out | round 3. Round 4 ran on fallbacks only. |
