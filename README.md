@@ -81,37 +81,34 @@ The metrics keep solo/live games (a real person deciding) apart from bench games
 ## Architecture
 
 ```mermaid
-flowchart LR
-  subgraph players["Players"]
-    browser["Browser<br/>laptop or phone"]
-    sims["Scripted players<br/>sim/players.py"]
-  end
+flowchart TB
+  browser["Browser<br/>laptop or phone"]
+  sims["Scripted players<br/>sim/players.py"]
 
   subgraph server["FastAPI server"]
     ws["WebSocket<br/>one per player"]
-    room["Room<br/>phase timers, broadcast"]
+    room["Room<br/>phase timers and broadcast"]
     engine["Game engine<br/>rules and votes"]
     bot["Bot agent<br/>app/bot/agent.py"]
-    records[("Game records<br/>data/games.jsonl")]
   end
 
   gemini["Gemini API<br/>gemini-3.8-flash"]
   sentry["Sentry<br/>traces, Issues, Conversations"]
+  records[("Game records<br/>data/games.jsonl")]
   metrics["Metrics<br/>analysis/metrics.py"]
 
-  browser <-->|"actions and views"| ws
-  ws -->|"Room.act"| room
-  sims -->|"Room.act"| room
-  bot -->|"Room.act"| room
+  browser <--> ws
+  ws --> room
+  sims --> room
+  bot --> room
   room --> engine
-  room -->|"view_for each player"| ws
-  bot <-->|"model calls and tool calls"| gemini
-  bot -.->|"spans"| sentry
-  room -->|"game over"| records
+  room --> records
   records --> metrics
+  bot --> gemini
+  bot -.-> sentry
 ```
 
-The game rules are plain synchronous Python with no timers or networking (`app/game/engine.py`), so they're easy to test. A `Room` (`app/game/room.py`) wraps one game with asyncio phase timers, the players' WebSocket connections and the bot. Humans, scripted players and the bot all act through the same `Room.act` path, so the bot can't do anything a player couldn't. The browser only ever receives `view_for(game, player)`, which hides the bot's identity and other players' votes until the game ends.
+The game rules are plain synchronous Python with no timers or networking (`app/game/engine.py`), so they're easy to test. A `Room` (`app/game/room.py`) wraps one game with asyncio phase timers, the players' WebSocket connections and the bot. Humans, scripted players and the bot all act through the same `Room.act` path, so the bot can't do anything a player couldn't. Solid arrows carry game actions; the dotted arrow is tracing: every bot turn, model call and tool call becomes a span in Sentry. The browser only ever receives `view_for(game, player)`, which hides the bot's identity and other players' votes until the game ends.
 
 ### One bot turn
 
@@ -122,18 +119,18 @@ sequenceDiagram
   participant Gemini
   participant Sentry
 
-  Room->>Bot: a phase starts (prompt, minigame, discussion or vote)
+  Room->>Bot: a phase starts
   Note over Bot,Sentry: invoke_agent span opens
-  Bot->>Gemini: chat with the game state and recent messages
-  Gemini-->>Bot: tool call, for example get_suspicion
+  Bot->>Gemini: chat: game state and recent messages
+  Gemini-->>Bot: tool call, e.g. get_suspicion
   Note over Bot: execute_tool span
-  Bot->>Gemini: chat with the tool result
+  Bot->>Gemini: chat: the tool result
   Gemini-->>Bot: the chat message
-  Note over Bot: bot.typing span (a human-like delay)
-  Bot->>Room: Room.act sends the message or vote
-  Note over Bot,Gemini: On a 503, timeout or used-up quota the bot uses a breaker, a fallback line or a fallback vote
+  Note over Bot: bot.typing span
+  Bot->>Room: Room.act (message or vote)
+  Note over Bot,Gemini: If Gemini fails:<br/>breaker, fallback line or fallback vote
   Room-->>Bot: game over
-  Bot->>Sentry: game_summary trace, one turn_label per message, linked to its turn
+  Bot->>Sentry: game_summary with turn_label links
 ```
 
 | Folder | What lives there |
