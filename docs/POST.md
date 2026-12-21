@@ -65,12 +65,12 @@ Each label carries `bot.gave_away` (true or false). In Explore I can filter `spa
 
 ## How it performs
 
-These are from my Sentry project, `gemini-3.8-flash`, everything up to 20 Dec:
+These are from my Sentry project: every `gemini-3.8-flash` call from games up to 20 Dec (two setup smoke tests on another model left out):
 
 | | |
 |---|---|
-| Model calls | 25 |
-| Model call latency | **median 7.0 s, average 10.4 s, worst 35.2 s** |
+| Model calls | 23 |
+| Model call latency | **median 9.6 s, average 10.8 s, worst 35.2 s** |
 | Longest single bot turn | 44.5 s (Gemini plus typing) |
 | Tokens per finished bot turn | about 630 (5,665 over 9 turns) |
 | Cost per game | **$0.0013 to $0.0058** |
