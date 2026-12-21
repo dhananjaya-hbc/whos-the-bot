@@ -243,3 +243,47 @@ def test_game_stats_mark_quota_and_cancelled_turns():
     asyncio.run(cancel_mid_turn())
     [turn] = bot.game_stats()["turns"]
     assert turn["cancelled"] is True and turn["stop_reason"] is None and not turn["sent_message"]
+
+
+# ---------------------------------------------------------------- v2: breaker and fallback lines
+
+def test_breaker_skips_calls_after_two_failed_turns_in_a_row():
+    game, room, bot, model = setup(replies=[ModelOverloaded("503")] * 2 + [reply("back again")])
+    for _ in range(5):  # five prompt-phase turns
+        asyncio.run(bot._speak(room, trigger="phase_start"))
+    assert [t.result.stop_reason for t in bot.turns] == ["error", "error", "breaker", "breaker", "text"]
+    assert len(model.calls) == 3  # the two skipped turns made no calls
+    assert bot.failures_in_row == 0  # a working call closes the breaker
+
+
+def test_no_retry_after_a_failed_turn(monkeypatch):
+    monkeypatch.setattr(agent, "RETRY_WAIT_S", 0)
+    game, room, bot, model = setup(replies=[ModelOverloaded("503")] * 3)
+    game.phase_ends_at = time.time() + 60
+    asyncio.run(bot._speak(room, trigger="phase_start"))  # first failure: retried once
+    asyncio.run(bot._speak(room, trigger="phase_start"))  # model already failing: no retry
+    assert [t.result.retries for t in bot.turns] == [1, 0]
+    assert len(model.calls) == 3
+
+
+def test_failed_prompt_turn_still_answers_in_persona_style():
+    game, room, bot, model = setup(replies=[ModelOverloaded("503")])
+    asyncio.run(bot.play_phase(room))
+    [message] = game.messages
+    assert message.player_id == bot.player_id
+    assert message.text in {agent.style(line, True) for line in GALLE_STUDENT.fallback_answers}
+    assert bot.game_stats()["turns"][0]["sent_message"] is True
+
+
+def test_fallback_in_discussion_only_when_mentioned():
+    game, room, bot, model = setup(Phase.DISCUSSION, replies=[ModelOverloaded("503")] * 2)
+    asyncio.run(bot._speak(room, trigger="unprompted"))
+    assert game.messages == []  # staying quiet in the discussion is normal
+    asyncio.run(bot._speak(room, trigger="mentioned"))
+    assert game.messages[-1].text in {agent.style(line, True) for line in GALLE_STUDENT.fallback_replies}
+
+
+def test_fallback_lines_do_not_repeat_until_all_are_used():
+    game, room, bot, model = setup()
+    lines = [bot._fallback_line(Phase.PROMPT, "phase_start") for _ in GALLE_STUDENT.fallback_answers]
+    assert sorted(lines) == sorted(GALLE_STUDENT.fallback_answers)

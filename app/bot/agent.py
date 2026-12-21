@@ -45,6 +45,13 @@ FINAL_STEP_TOOLS = {"cast_vote"}  # tools that finish a turn, so they stay on of
 # left for another call (they took 10-33 s in real games). Quota errors are never retried.
 RETRY_WAIT_S = 3.0
 RETRY_MIN_TIME_LEFT_S = 10.0
+# v2, from the 21 Dec solo game: Gemini failed every call for 4 rounds and the retries spent
+# 6 of the day's 20 requests on a model that was down. So after BREAKER_FAILURES failed turns
+# in a row the bot skips its next BREAKER_SKIP_TURNS model calls, then tries one again.
+# After any failed turn there are no retries until a call works.
+BREAKER_FAILURES = 2
+BREAKER_SKIP_TURNS = 2
+NO_MODEL = ("error", "quota", "breaker")  # stop reasons where the model produced nothing
 
 SYSTEM_PROMPT = """\
 You are playing "Who's the Bot?", a party game in an anonymous group chat with 5 other players.
@@ -92,7 +99,8 @@ Reply with only a JSON list of {count} true/false values, e.g. [true, false, tru
 class TurnResult:
     """What one pass of the agent loop produced."""
     text: str | None
-    stop_reason: str  # "text", "max_steps", "error" or "quota" (today's quota is used up)
+    stop_reason: str  # "text", "max_steps", "error", "quota" (today's quota is used up)
+                      # or "breaker" (skipped: the model kept failing)
     steps: int = 0
     retries: int = 0
     tool_calls: list[str] = field(default_factory=list)
@@ -139,7 +147,7 @@ class TurnRecord:
 
 async def run_agent_loop(model: ChatModel, system: str, user_text: str, tools: BotTools | None,
                          max_steps: int, context: dict | None = None,
-                         deadline: float | None = None) -> TurnResult:
+                         deadline: float | None = None, allow_retry: bool = True) -> TurnResult:
     """Think -> call tools -> respond, at most `max_steps` model calls.
 
     Each model call gets a chat span and each tool call an execute_tool span. The
@@ -155,7 +163,8 @@ async def run_agent_loop(model: ChatModel, system: str, user_text: str, tools: B
         for step in range(max_steps):
             last = step == max_steps - 1
             offered = [s for s in specs if s.name in FINAL_STEP_TOOLS] if last else specs
-            response = await _generate(model, system, history, traced, offered, deadline, result)
+            response = await _generate(model, system, history, traced, offered,
+                                       deadline if allow_retry else None, result)
             result.steps += 1
             result.usage = result.usage + response.usage
             history.append(response.message)
@@ -191,7 +200,8 @@ async def run_agent_loop(model: ChatModel, system: str, user_text: str, tools: B
 async def _generate(model: ChatModel, system: str, history: list, traced: list, offered: list,
                     deadline: float | None, result: TurnResult):
     """One model call in its own chat span, retried once if the model is overloaded and
-    `deadline` (when the phase ends) leaves time. A retry shows up as a second chat span."""
+    `deadline` (when the phase ends) leaves time. No deadline, no retry. A retry shows up as
+    a second chat span."""
     while True:
         try:
             with spans.chat_span(model, system, traced, offered) as chat:
@@ -220,6 +230,9 @@ class AgentBot:
         self.discussion_max_turns = discussion_max_turns
         self.turns: list[TurnRecord] = []
         self.out_of_quota = False  # set by the first daily-quota error; no more calls this game
+        self.failures_in_row = 0  # turns in a row where the model call failed
+        self.skip_calls = 0  # model calls still to skip while the breaker is open
+        self.fallback_lines_used: set[str] = set()
 
     # ------------------------------------------------------------ per phase
 
@@ -305,7 +318,7 @@ class AgentBot:
                 return [bool(a) for a in parsed]
         except json.JSONDecodeError:
             pass
-        if record.result.stop_reason not in ("error", "quota"):
+        if record.result.stop_reason not in NO_MODEL:
             log.warning("minigame answer had the wrong shape: %r", record.result.text)
         return [self.rng.random() < 0.5 for _ in questions]  # fallback: guess
 
@@ -316,6 +329,13 @@ class AgentBot:
         with self._turn(room, trigger) as (span, record, context):
             record.result = await self._run_loop(room, context)
             text = (record.result.text or "").strip()
+            if record.result.stop_reason in NO_MODEL:
+                # v2: a bot that never answers is a giveaway (the 21 Dec game), so answer the
+                # prompt, or a mention in the discussion, with a short line in the persona's style.
+                text = self._fallback_line(game.phase, trigger)
+                if text:
+                    log.info("bot used fallback message")
+                    span.set_attribute("bot.fallback_message", True)
             if not text or text.lower() == SKIP:
                 span.set_attribute("bot.skipped", True)
                 return
@@ -340,6 +360,18 @@ class AgentBot:
             span.set_attribute("bot.message_id", message.id)
             span.set_attribute("gen_ai.output.messages", to_json([spans.text_message("assistant", text)]))
 
+    def _fallback_line(self, phase: Phase, trigger: str) -> str | None:
+        if phase == Phase.PROMPT:
+            lines = self.persona.fallback_answers
+        elif phase == Phase.DISCUSSION and trigger == "mentioned":
+            lines = self.persona.fallback_replies
+        else:
+            return None  # staying quiet in the discussion is normal
+        unused = [line for line in lines if line not in self.fallback_lines_used] or list(lines)
+        line = self.rng.choice(unused)
+        self.fallback_lines_used.add(line)
+        return line
+
     async def _run_loop(self, room: Room, context: dict) -> TurnResult:
         return await self._loop(room, self._situation(room), BotTools(room, self.player_id),
                                 self.max_steps, context)
@@ -348,11 +380,23 @@ class AgentBot:
                     context: dict | None = None) -> TurnResult:
         if self.out_of_quota:
             return TurnResult(text=None, stop_reason="quota")  # don't spend calls that will fail
+        if self.skip_calls:
+            self.skip_calls -= 1
+            return TurnResult(text=None, stop_reason="breaker")
         result = await run_agent_loop(self.model, self._system(room), user_text, tools, max_steps,
-                                      context, deadline=room.game.phase_ends_at)
+                                      context, deadline=room.game.phase_ends_at,
+                                      allow_retry=self.failures_in_row == 0)
         if result.stop_reason == "quota":
             self.out_of_quota = True
             log.warning("daily model quota used up: the bot uses fallbacks for the rest of the game")
+        elif result.stop_reason == "error":
+            self.failures_in_row += 1
+            if self.failures_in_row >= BREAKER_FAILURES:
+                self.skip_calls = BREAKER_SKIP_TURNS
+                log.warning("model failed %d turns in a row: skipping the next %d calls",
+                            self.failures_in_row, BREAKER_SKIP_TURNS)
+        else:
+            self.failures_in_row = 0
         return result
 
     @contextmanager

@@ -101,7 +101,9 @@ def test_failed_model_call_marks_chat_and_agent_spans_as_errors(captured):
 
     assert chat["status"] == "error" and chat["attributes"]["error.type"] == "TimeoutError"
     assert agent["status"] == "error" and agent["attributes"]["bot.stop_reason"] == "error"
-    assert game.messages == []
+    # v2: the bot still answers, with a scripted line, and the trace says so.
+    assert agent["attributes"]["bot.fallback_message"] is True
+    assert [m.text for m in game.messages] == [json.loads(agent["attributes"]["gen_ai.output.messages"])[0]["parts"][0]["content"]]
 
 
 def test_broken_tool_call_is_marked_as_an_error(captured):
