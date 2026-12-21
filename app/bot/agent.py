@@ -51,7 +51,10 @@ RETRY_MIN_TIME_LEFT_S = 10.0
 # After any failed turn there are no retries until a call works.
 BREAKER_FAILURES = 2
 BREAKER_SKIP_TURNS = 2
-NO_MODEL = ("error", "quota", "breaker")  # stop reasons where the model produced nothing
+# A prompt answer still waiting on the model this close to the phase end is dropped for a
+# fallback line, leaving time to "type" it (v1 turns were often cut off before answering).
+ANSWER_MARGIN_S = 12.0
+NO_MODEL = ("error", "quota", "breaker", "late")  # stop reasons where the model produced nothing
 
 SYSTEM_PROMPT = """\
 You are playing "Who's the Bot?", a party game in an anonymous group chat with 5 other players.
@@ -100,7 +103,7 @@ class TurnResult:
     """What one pass of the agent loop produced."""
     text: str | None
     stop_reason: str  # "text", "max_steps", "error", "quota" (today's quota is used up)
-                      # or "breaker" (skipped: the model kept failing)
+                      # "breaker" (skipped: the model kept failing) or "late" (gave up waiting)
     steps: int = 0
     retries: int = 0
     tool_calls: list[str] = field(default_factory=list)
@@ -327,7 +330,10 @@ class AgentBot:
     async def _speak(self, room: Room, trigger: str) -> None:
         game = room.game
         with self._turn(room, trigger) as (span, record, context):
-            record.result = await self._run_loop(room, context)
+            answer_by = None
+            if game.phase == Phase.PROMPT and game.phase_ends_at:
+                answer_by = game.phase_ends_at - ANSWER_MARGIN_S
+            record.result = await self._run_loop(room, context, answer_by)
             text = (record.result.text or "").strip()
             if record.result.stop_reason in NO_MODEL:
                 # v2: a bot that never answers is a giveaway (the 21 Dec game), so answer the
@@ -372,9 +378,17 @@ class AgentBot:
         self.fallback_lines_used.add(line)
         return line
 
-    async def _run_loop(self, room: Room, context: dict) -> TurnResult:
-        return await self._loop(room, self._situation(room), BotTools(room, self.player_id),
-                                self.max_steps, context)
+    async def _run_loop(self, room: Room, context: dict, answer_by: float | None = None) -> TurnResult:
+        loop = self._loop(room, self._situation(room), BotTools(room, self.player_id),
+                          self.max_steps, context)
+        budget = answer_by - time.time() if answer_by else 0
+        if budget <= 0:  # no limit (or a test game whose clock started at 0)
+            return await loop
+        try:
+            return await asyncio.wait_for(loop, budget)
+        except TimeoutError:
+            log.info("model too slow: giving up %.0f s before the phase ends", ANSWER_MARGIN_S)
+            return TurnResult(text=None, stop_reason="late")
 
     async def _loop(self, room: Room, user_text: str, tools: BotTools | None, max_steps: int,
                     context: dict | None = None) -> TurnResult:

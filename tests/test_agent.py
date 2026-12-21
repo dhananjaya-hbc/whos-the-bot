@@ -287,3 +287,17 @@ def test_fallback_lines_do_not_repeat_until_all_are_used():
     game, room, bot, model = setup()
     lines = [bot._fallback_line(Phase.PROMPT, "phase_start") for _ in GALLE_STUDENT.fallback_answers]
     assert sorted(lines) == sorted(GALLE_STUDENT.fallback_answers)
+
+
+def test_slow_prompt_answer_is_dropped_for_a_fallback_before_the_phase_ends():
+    class SlowModel(FakeModel):
+        async def generate(self, system, history, tools):
+            await asyncio.sleep(5)
+
+    game, room, bot, model = setup()
+    bot.model = SlowModel([])
+    game.phase_ends_at = time.time() + agent.ANSWER_MARGIN_S + 0.2
+    asyncio.run(bot._speak(room, trigger="phase_start"))
+    assert bot.turns[0].result.stop_reason == "late"
+    assert game.messages[-1].text in {agent.style(line, True) for line in GALLE_STUDENT.fallback_answers}
+    assert bot.failures_in_row == 0  # slow isn't failing: the breaker stays closed
