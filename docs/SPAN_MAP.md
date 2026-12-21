@@ -20,6 +20,7 @@ invoke_agent Who's the Bot              gen_ai.invoke_agent   one bot turn
 - After a daily-quota error, the rest of the game's turns make no model calls (`bot.stop_reason = quota`, no chat span).
 - **v2 overload breaker:** after 2 failed turns in a row, the next 2 turns make no model call (`bot.stop_reason = breaker`), then one call is tried again. After a failed turn there are no retries until a call works.
 - **v2 fallback lines:** when the model produced nothing, a prompt turn (or a discussion turn where the bot was mentioned) still sends a short scripted line in the persona's style (`bot.fallback_message = true`).
+- **v2 answer deadline:** a prompt turn still waiting on the model 12 s before the phase ends stops waiting (`bot.stop_reason = late`) and sends a fallback line.
 - Mini-game turns have a single chat span and no tools. Vote turns usually call `cast_vote`.
 
 ## Trace per finished game
@@ -65,7 +66,7 @@ Each `bot.turn_label` carries `bot.gave_away` and a copy of its turn's numbers. 
 | `bot.trigger` | Why the bot acted: `phase_start`, `mentioned` or `unprompted` |
 | `bot.suspicion` | Mentions of the bot by others plus votes against it, at the start of the turn |
 | `bot.steps` | Model calls in the turn |
-| `bot.stop_reason` | `text` (answered), `max_steps` (gave up), `error` (model failed), `quota` (daily quota used up, no call made after the first failure) or `breaker` (v2: skipped because the model kept failing) |
+| `bot.stop_reason` | `text` (answered), `max_steps` (gave up), `error` (model failed), `quota` (daily quota used up, no call made after the first failure) `breaker` (v2: skipped because the model kept failing) or `late` (v2: gave up waiting near the phase end) |
 | `bot.retries` | Retries after an overloaded model (0 or 1) |
 | `bot.tool_calls` / `bot.tool_call_count` | Tools called, in order (JSON) / how many |
 | `bot.loop_time_ms` | Time in model and tool calls, without the humanizer's delays |
