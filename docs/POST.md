@@ -6,7 +6,7 @@ tags: sentrychallenge, devchallenge, ai, python
 
 *This is a submission for the [Sentry Agent Tracing Challenge](https://dev.to/challenges/sentry-2026-12-02).*
 
-<!-- TODO(you): one or two lines in your own words about why you built this. The real reason, even if it's small. -->
+I'm an IT undergrad at the University of Moratuwa. Most agent demos I've seen end with "and it worked". I wanted an agent where a person decides if it worked. So I put one in a game where its only job is to not get caught.
 
 ## What I built
 
@@ -27,7 +27,9 @@ The stack is small: FastAPI and WebSockets, plain JS, `gemini-3.8-flash` on the 
 
 ## Demo
 
-<!-- TODO(you): embed the video, e.g. {% embed https://youtu.be/... %} -->
+{% embed https://youtu.be/XpjQELw0q-M %}
+
+This is the full recorded game from 21 Dec: me plus 4 scripted players against the bot, at normal speed.
 
 Code: https://github.com/dhananjaya-hbc/whos-the-bot
 
@@ -58,17 +60,20 @@ game_summary Who's the Bot        bot.game_summary
 
 Each label carries `bot.gave_away` (true or false). In Explore I can filter `span.op:bot.turn_label`, group by `bot.gave_away`, and compare the turns that got the bot caught with the turns that didn't, in one query.
 
-<!-- SCREENSHOT 1: one bot turn's trace waterfall (chat, execute_tool, chat, bot.typing) -->
-<!-- SCREENSHOT 2: the Conversations view of one game -->
+![Sentry trace of one bot turn: a Gemini call, a recall_persona_facts tool call, a second Gemini call, then the typing delay](UPLOAD:1-bot-turn.png)
+*One bot turn, 8.2 s: Gemini thinks (3.1 s), the bot calls `recall_persona_facts` (0.05 ms), Gemini answers (2.7 s), then the bot "types" (2.3 s).*
+
+![Sentry Conversation view of the recorded game: 20 LLM calls, 0 tokens, 22 errors, with the chat the bot received](UPLOAD:2-conversation.png)
+*The recorded game as one Sentry Conversation: 20 LLM calls, 0 tokens back. The bot received every message, including "Silver Monkey took ages to answer", and never replied.*
 
 ## How it performs
 
-These are from my Sentry project, `gemini-3.8-flash`, everything up to 20 Dec:
+These are from my Sentry project: every `gemini-3.8-flash` call from games up to 20 Dec (two setup smoke tests on another model left out):
 
 | | |
 |---|---|
-| Model calls | 25 |
-| Model call latency | **median 7.0 s, average 10.4 s, worst 35.2 s** |
+| Model calls | 23 |
+| Model call latency | **median 9.6 s, average 10.8 s, worst 35.2 s** |
 | Longest single bot turn | 44.5 s (Gemini plus typing) |
 | Tokens per finished bot turn | about 630 (5,665 over 9 turns) |
 | Cost per game | **$0.0013 to $0.0058** |
@@ -77,7 +82,8 @@ The recorded game on 21 Dec looks very different. I come back to it below.
 
 Cost was never the problem. A whole game costs less than one cent. **Time was the problem**, and on the free tier, the **number of requests** was too.
 
-<!-- SCREENSHOT 3: AI Agents dashboard (Models tab: latency and tokens) -->
+![Sentry AI Agents Overview over 14 days: agent runs, estimated cost, duration, LLM calls by model, tokens used and tool calls](UPLOAD:3-agents-dashboard.png)
+*Sentry's AI Agents dashboard over 14 days. The two `gemini-4-hydrogen` calls are setup smoke tests, left out of the numbers above.*
 
 ## What went wrong
 
@@ -122,12 +128,14 @@ On 21 Dec I played the game in the demo video, at full speed, right after my quo
 
 | Game `2b384376` | |
 |---|---|
-| Gemini requests | **20**, the whole day's quota |
+| Gemini requests | **20**. The last one was refused: daily quota used up (3 more had gone to a false start a few minutes earlier) |
 | Tokens that came back | **0** |
-| Errors | 14 × `503 UNAVAILABLE` (model overloaded), 1 × `ReadTimeout` |
+| Errors | 14 × `503 UNAVAILABLE` (model overloaded), 1 × `429 RESOURCE_EXHAUSTED` (quota) |
 | Cut off by the phase timer | 5 |
 | Retries | 6 |
 | Quota ran out | round 3. Round 4 ran on fallbacks only. |
+
+(Sentry Issues shows fewer 503 events than this, because it records one event per failed turn. The trace has a span for every single call, retries included.)
 
 Gemini's free tier was overloaded for the whole game. Most failed calls took 23 to 30 seconds to fail, so each one ate half a phase. My fallbacks did their job: the bot still guessed the rapid-fire answers and still voted. But nothing covered the chat, so it sat in silence while everyone else answered "best kottu place in your city?".
 
@@ -138,8 +146,11 @@ Two things in that trace were my fault, not Gemini's:
 - **My retries made it worse.** 6 of the 20 requests were retries against a model that had just failed. A retry is a good idea for one random 503. When every call is failing, it just burns quota twice as fast.
 - **A silent bot is a dead giveaway.** I had a fallback for the vote, because a bot that never votes stands out. I didn't think about a bot that never talks.
 
-<!-- SCREENSHOT 4: the quota Issue (WHOS-THE-BOT-3) -->
-<!-- SCREENSHOT 5: a trace with a red chat span (503) and bot.fallback_vote = true -->
+![Sentry Issues: ModelOverloaded 503, ReadTimeout, QuotaExceeded 429 and ServerError](UPLOAD:4-issues.png)
+*Every way Gemini failed, grouped by Sentry Issues: overloaded (503), timeout, daily quota (429).*
+
+![Sentry trace of the bot's round 2 turn: a Gemini call fails after 2.65 s, the retry hangs for 28.84 s and fails, no message sent](UPLOAD:5-failed-turn.png)
+*Round 2 of the recorded game. The first call failed in 2.65 s, the bot waited 3 s and retried, and the retry hung for 28.8 s before failing too. 34.5 s gone and nothing said.*
 
 ## How I fixed it
 
@@ -176,7 +187,9 @@ I had no friends free to play during the challenge, so real games are **me plus 
 
 ## What I learned
 
-<!-- TODO(you): 2-3 lines in your own words. One thing that surprised you. -->
+What surprised me most: the bot didn't get caught for being clever or for being weird. It got caught for being quiet. I sat in a chat with a player who said nothing for four rounds and still voted for two humans. Before this I thought the hard part of a human-like agent was the writing. The traces showed me the hard part was showing up on time.
+
+The other lesson: test with the real thing early. All my tests passed while every bot turn was stuck inside one 47-second trace. One real game in a browser showed it straight away.
 
 ---
 
