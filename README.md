@@ -112,3 +112,7 @@ Players get random animal nicknames and are told before joining that chat is rec
 - [Sentry](https://sentry.io/) Agent Tracing for every trace in the write-up.
 - Fonts: [Bowlby One](https://fonts.google.com/specimen/Bowlby+One) and [Figtree](https://fonts.google.com/specimen/Figtree), via Google Fonts (SIL Open Font License).
 - Built with help from an AI coding assistant (Claude).
+
+## License
+
+[MIT](LICENSE)
