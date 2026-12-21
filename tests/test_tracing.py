@@ -177,3 +177,29 @@ def test_tool_span_carries_the_game_attributes(captured):
     [tool] = by_op(collected(captured), "gen_ai.execute_tool")
     a = tool["attributes"]
     assert (a["game.id"], a["game.round"], a["game.phase"], a["bot.version"]) == (game.id, 1, "prompt", "v1")
+
+
+def test_only_real_people_count_as_gave_away_labels(captured):
+    game, room, bot, model = setup(replies=[reply("galle obviously")])
+    asyncio.run(bot.play_phase(room))
+    [turn] = [t for t in bot.turns if t.message_id]
+
+    rng = __import__("random").Random(1)
+    real, sim, _ = [p for p in game.alive_players if not p.is_bot]
+    sim.is_sim = True
+    while game.phase != Phase.VOTE:
+        engine.advance(game, now=0, rng=rng)
+    for human in (real, sim, _):
+        engine.cast_vote(game, human.id, bot.player_id)
+    engine.advance(game, now=0, rng=rng)
+    engine.advance(game, now=0, rng=rng)  # -> GAVE_AWAY
+    engine.submit_gave_away(game, sim.id, turn.message_id)  # only the scripted player blames it
+
+    emit_game_summary(game, bot.persona.key, bot.turns)
+    spans = collected(captured)
+    [summary] = by_op(spans, "bot.game_summary")
+    [label] = by_op(spans, "bot.turn_label")
+    assert (summary["attributes"]["game.real_humans"], summary["attributes"]["game.sim_players"]) == (2, 1)
+    assert label["attributes"]["bot.gave_away"] is False  # not a human label
+    assert label["attributes"]["bot.gave_away_votes"] == 0
+    assert label["attributes"]["bot.gave_away_sim_votes"] == 1

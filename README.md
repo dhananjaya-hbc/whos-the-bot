@@ -22,7 +22,7 @@ pytest -q                   # run the tests
 
 ### Testing alone
 
-A real game needs 5 humans. For testing with two browser tabs, set in `.env`:
+A real game needs 5 humans. To play alone, set `SIM_PLAYERS=4` in `.env`: every new room gets 4 scripted players, and you take the fifth seat (set `APP_ENV=solo` so these games count). For testing with two browser tabs instead, set:
 
 ```
 MIN_HUMANS=2
@@ -59,7 +59,15 @@ _TBD_ (see `docs/SPAN_MAP.md`)
 
 ## Reproducing the numbers
 
-_TBD_
+Every finished game is saved as one JSON line, with the bot's per-turn stats (model calls, tokens, timings, cancelled turns). Real games go to `data/games.jsonl`, bench games to `data/bench/games.jsonl`.
+
+```bash
+python -m sim.run --games 20              # bench: 5 scripted players vs the dummy bot (free)
+python -m sim.run --games 1 --bot agent   # bench vs the real bot (uses Gemini quota)
+python -m analysis.metrics                # summary + analysis/output/games.csv and turns.csv
+```
+
+The metrics keep solo/live games (a real person deciding) apart from bench games (scripted guesses), and leave out dummy-bot games, games where the daily Gemini quota ran out, and sped-up games. The summary says how many were left out and why.
 
 ## Privacy
 

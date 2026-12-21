@@ -22,10 +22,16 @@ class Settings:
     gemini_api_key: str
     gemini_model: str
     sentry_dsn: str
+    # Scripted players (sim/players.py) put in every new room, so one real person can play
+    # a full game. Their picks are kept apart from real people's in records and in Sentry.
+    sim_players: int
 
 
 def load_settings() -> Settings:
     load_dotenv()
+    sim_players = int(os.environ.get("SIM_PLAYERS", 0))
+    if not 0 <= sim_players <= HUMAN_SEATS - 1:
+        raise ValueError(f"SIM_PLAYERS must be 0 to at most {HUMAN_SEATS - 1}, leaving a seat for a real person.")
     return Settings(
         app_env=os.environ.get("APP_ENV", "dev"),
         bot_version=os.environ.get("BOT_VERSION", "v0"),
@@ -36,4 +42,5 @@ def load_settings() -> Settings:
         gemini_api_key=os.environ.get("GEMINI_API_KEY", ""),
         gemini_model=os.environ.get("GEMINI_MODEL", DEFAULT_MODEL),
         sentry_dsn=os.environ.get("SENTRY_DSN", ""),
+        sim_players=sim_players,
     )

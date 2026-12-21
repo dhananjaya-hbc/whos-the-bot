@@ -1,9 +1,9 @@
 """Gemini through the google-genai SDK (generate_content API)."""
 
 from google import genai
-from google.genai import types
+from google.genai import errors, types
 
-from app.llm.base import ModelResponse, ToolCall, ToolSpec, Usage
+from app.llm.base import ModelOverloaded, ModelResponse, QuotaExceeded, ToolCall, ToolSpec, Usage
 
 DEFAULT_MODEL = "gemini-3.8-flash"
 DEFAULT_TIMEOUT_SECONDS = 30
@@ -33,8 +33,11 @@ class GeminiModel:
             # We run tools ourselves, so every tool call is visible (and traceable).
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
         )
-        response = await self._client.aio.models.generate_content(
-            model=self.model, contents=history, config=config)
+        try:
+            response = await self._client.aio.models.generate_content(
+                model=self.model, contents=history, config=config)
+        except errors.APIError as error:
+            raise translate_error(error) from error
 
         candidate = response.candidates[0] if response.candidates else None
         usage = response.usage_metadata
@@ -64,6 +67,16 @@ class GeminiModel:
             types.Part.from_function_response(name=call.name, response=result, id=call.id)
             for call, result in results
         ])
+
+
+def translate_error(error: errors.APIError) -> Exception:
+    """Turn Gemini's overload and quota errors into errors the agent knows how to handle."""
+    if error.code in (503, 504):
+        return ModelOverloaded(str(error))
+    if error.code == 429:
+        message = str(error).lower()
+        return QuotaExceeded(str(error), daily="per day" in message or "perday" in message)
+    return error
 
 
 def _visible_text(candidate) -> str:

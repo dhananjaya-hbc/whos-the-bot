@@ -2,6 +2,7 @@
 
 import asyncio
 import random
+import time
 
 from app.bot.agent import AgentBot, run_agent_loop
 from app.bot.humanizer import HumanizerConfig
@@ -10,7 +11,8 @@ from app.bot.tools import BotTools
 from app.game import engine
 from app.game.models import Phase
 from app.game.room import Room
-from app.llm.base import ModelResponse, ToolCall, Usage
+from app.bot import agent
+from app.llm.base import ModelOverloaded, ModelResponse, QuotaExceeded, ToolCall, Usage
 
 NO_DELAYS = HumanizerConfig(read_delay=(0, 0), ms_per_char=0, typing_jitter=(0, 0))
 
@@ -149,3 +151,95 @@ def test_minigame_falls_back_to_guessing_on_a_bad_reply():
     game, room, bot, model = setup(phase=Phase.MINIGAME, replies=[reply("yes to most of them")])
     asyncio.run(bot.play_phase(room))
     assert None not in game.minigame_answers[bot.player_id]
+
+
+# ---------------------------------------------------------------- request budget (free tier: 5 a minute, 20 a day)
+
+def test_a_turn_makes_at_most_two_model_calls():
+    game, room, bot, model = setup(replies=[reply("", call("recall_persona_facts")),
+                                            reply("", call("get_game_state")), reply("never sent")])
+    asyncio.run(bot.play_phase(room))
+    assert len(model.calls) == 2
+
+
+def test_last_step_only_offers_the_tools_that_finish_a_turn():
+    game, room, bot, model = setup(replies=[reply("", call("recall_persona_facts")), reply("galle")])
+    asyncio.run(run_agent_loop(model, "sys", "hi", BotTools(room, bot.player_id), max_steps=2))
+    assert model.calls[1]["tools"] == []  # must answer now, no more lookups
+
+    game, room, bot, model = setup(Phase.VOTE, replies=[reply("", call("get_suspicion")), reply("")])
+    asyncio.run(run_agent_loop(model, "sys", "hi", BotTools(room, bot.player_id), max_steps=2))
+    assert model.calls[1]["tools"] == ["cast_vote"]  # can still vote on the last step
+
+
+# ---------------------------------------------------------------- overload and quota
+
+def test_overloaded_model_is_retried_once_if_the_phase_has_time(monkeypatch):
+    monkeypatch.setattr(agent, "RETRY_WAIT_S", 0)
+    game, room, bot, model = setup(replies=[ModelOverloaded("503"), reply("galle obviously")])
+    game.phase_ends_at = time.time() + 60
+    asyncio.run(bot.play_phase(room))
+    assert game.messages[-1].text == "galle obviously"
+    assert bot.turns[0].result.retries == 1
+
+
+def test_no_retry_when_the_phase_is_about_to_end(monkeypatch):
+    monkeypatch.setattr(agent, "RETRY_WAIT_S", 0)
+    game, room, bot, model = setup(replies=[ModelOverloaded("503"), reply("too late")])
+    game.phase_ends_at = time.time() + 5  # not enough time for another slow call
+    asyncio.run(bot.play_phase(room))
+    assert len(model.calls) == 1 and bot.turns[0].result.stop_reason == "error"
+
+
+def test_daily_quota_stops_model_calls_for_the_rest_of_the_game():
+    game, room, bot, model = setup(replies=[QuotaExceeded("per day limit", daily=True)])
+    asyncio.run(bot.play_phase(room))  # prompt: the call fails
+    engine.advance(game, now=0, rng=random.Random(1))
+    asyncio.run(bot.play_phase(room))  # minigame: no call, guesses instead
+    assert len(model.calls) == 1
+    assert [t.result.stop_reason for t in bot.turns] == ["quota", "quota"]
+    assert None not in game.minigame_answers[bot.player_id]  # still played the mini-game
+
+
+def test_per_minute_limit_only_fails_that_turn():
+    game, room, bot, model = setup(replies=[QuotaExceeded("per minute limit", daily=False), reply("ok im back")])
+    asyncio.run(bot.play_phase(room))
+    asyncio.run(bot.play_phase(room))
+    assert [t.result.stop_reason for t in bot.turns] == ["error", "text"]
+
+
+# ---------------------------------------------------------------- game record stats
+
+def test_game_stats_keep_each_turns_numbers():
+    game, room, bot, model = setup(replies=[reply("", call("get_suspicion")), reply("Pilawoos")])
+    asyncio.run(bot.play_phase(room))
+    stats = bot.game_stats()
+    assert stats["kind"] == "agent" and stats["model"] == "fake-1" and stats["out_of_quota"] is False
+    [turn] = stats["turns"]
+    assert turn["phase"] == "prompt" and turn["stop_reason"] == "text" and turn["sent_message"]
+    assert turn["steps"] == 2 and turn["tool_calls"] == ["get_suspicion"]
+    assert turn["total_tokens"] == 30 and turn["cancelled"] is False
+
+
+def test_game_stats_mark_quota_and_cancelled_turns():
+    game, room, bot, model = setup(replies=[QuotaExceeded("per day limit", daily=True)])
+    asyncio.run(bot.play_phase(room))
+    assert bot.game_stats()["out_of_quota"] is True
+    assert bot.game_stats()["turns"][0]["error_type"] == "QuotaExceeded"
+
+    class SlowModel(FakeModel):
+        async def generate(self, system, history, tools):
+            await asyncio.sleep(5)  # still "thinking" when the phase ends
+
+    game, room, bot, model = setup()
+    bot.model = SlowModel([])
+
+    async def cancel_mid_turn():
+        task = asyncio.create_task(bot.play_phase(room))
+        await asyncio.sleep(0.01)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+    asyncio.run(cancel_mid_turn())
+    [turn] = bot.game_stats()["turns"]
+    assert turn["cancelled"] is True and turn["stop_reason"] is None and not turn["sent_message"]

@@ -15,7 +15,9 @@ invoke_agent Who's the Bot              gen_ai.invoke_agent   one bot turn
 ```
 
 - The chat span ends **before** its tools run, so model and tool spans are siblings under the agent span.
-- At most 4 model calls per turn (`bot.stop_reason = max_steps` if hit).
+- At most 2 model calls per turn (`bot.stop_reason = max_steps` if hit). On the last call only `cast_vote` is offered, so the model has to answer.
+- If Gemini is overloaded (503/504), the call is retried once when the phase has time left. The failed attempt stays in the trace as a red chat span.
+- After a daily-quota error, the rest of the game's turns make no model calls (`bot.stop_reason = quota`, no chat span).
 - Mini-game turns have a single chat span and no tools. Vote turns usually call `cast_vote`.
 
 ## Trace per finished game
@@ -61,7 +63,8 @@ Each `bot.turn_label` carries `bot.gave_away` and a copy of its turn's numbers. 
 | `bot.trigger` | Why the bot acted: `phase_start`, `mentioned` or `unprompted` |
 | `bot.suspicion` | Mentions of the bot by others plus votes against it, at the start of the turn |
 | `bot.steps` | Model calls in the turn |
-| `bot.stop_reason` | `text` (answered), `max_steps` (gave up) or `error` (model failed) |
+| `bot.stop_reason` | `text` (answered), `max_steps` (gave up), `error` (model failed) or `quota` (daily quota used up, no call made after the first failure) |
+| `bot.retries` | Retries after an overloaded model (0 or 1) |
 | `bot.tool_calls` / `bot.tool_call_count` | Tools called, in order (JSON) / how many |
 | `bot.loop_time_ms` | Time in model and tool calls, without the humanizer's delays |
 | `bot.typing_delay_ms` | The humanizer's deliberate typing delay |
@@ -119,10 +122,12 @@ Each `bot.turn_label` carries `bot.gave_away` and a copy of its turn's numbers. 
 | `game.winner` | both | `humans` or `bot` |
 | `game.rounds` | both | Rounds played |
 | `game.bot_caught` / `game.caught_round` | both | Whether and when the bot was voted out |
-| `game.gave_away_answers` / `game.gave_away_guesses` | both | Answers to "Which message gave it away?" / how many said "just a guess" |
+| `game.real_humans` / `game.sim_players` | both | Real people and scripted players in the game (a `solo` game is 1 + 4) |
+| `game.gave_away_answers` / `game.gave_away_guesses` | both | Real people's answers to "Which message gave it away?" / how many said "just a guess" |
 | `bot.message_id` | label | The bot message this label is about |
-| `bot.gave_away` | label | **True if at least one human picked this message** |
-| `bot.gave_away_votes` | label | How many humans picked it |
+| `bot.gave_away` | label | **True if at least one real person picked this message** (scripted players never count) |
+| `bot.gave_away_votes` | label | How many real people picked it |
+| `bot.gave_away_sim_votes` | label | How many scripted players picked it (kept apart, not a human label) |
 | `game.round`, `game.phase`, `bot.trigger`, `bot.suspicion` | label | Copied from the turn |
 | `bot.loop_time_ms`, `bot.typing_delay_ms` | label | Copied from the turn |
 | `bot.reply_time_ms` | label | `loop_time_ms + typing_delay_ms`: how long players waited |
