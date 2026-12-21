@@ -131,6 +131,8 @@ On 21 Dec I played the game in the demo video, at full speed, right after my quo
 | Retries | 6 |
 | Quota ran out | round 3. Round 4 ran on fallbacks only. |
 
+(Sentry Issues shows fewer 503 events than this, because it records one event per failed turn. The trace has a span for every single call, retries included.)
+
 Gemini's free tier was overloaded for the whole game. Most failed calls took 23 to 30 seconds to fail, so each one ate half a phase. My fallbacks did their job: the bot still guessed the rapid-fire answers and still voted. But nothing covered the chat, so it sat in silence while everyone else answered "best kottu place in your city?".
 
 The scripted players noticed ("Silver Monkey took ages to answer") and voted it out. I didn't. I voted for two other players. At the end I answered "which message gave it away?" with **nothing**, which was right, because there was no message.
